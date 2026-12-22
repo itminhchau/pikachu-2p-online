@@ -1084,7 +1084,7 @@ class Pikachu2PGame {
     const availH = Math.max(280, window.innerHeight - 235);
     const byWidth = Math.floor(availW / (this.cols + 2));
     const byHeight = Math.floor(availH / (this.rows + 2));
-    const size = Math.max(34, Math.min(64, byWidth, byHeight));
+    const size = Math.max(36, Math.min(72, byWidth, byHeight));
     this.dom.boardGrid.style.setProperty('--tile-size', `${size}px`);
   }
 
