@@ -1087,8 +1087,8 @@ class Pikachu2PGame {
   computeTileSize() {
     const stageRect = this.dom.boardStage.getBoundingClientRect();
     const isMobile = window.innerWidth <= 640;
-    const padW = isMobile ? 12 : 28;
-    const gap = isMobile ? 4 : 6;
+    const padW = isMobile ? 10 : 24;
+    const gap = isMobile ? 2 : 3;
     const totalGapW = (this.cols + 1) * gap;
     const availW = Math.max(240, (stageRect.width || window.innerWidth - 20) - padW - totalGapW);
 
@@ -1097,10 +1097,9 @@ class Pikachu2PGame {
 
     const byWidth = Math.floor(availW / (this.cols + 2));
     const byHeight = Math.floor(availH / (this.rows + 2));
-    const minTile = isMobile ? 24 : 38;
+    const minTile = isMobile ? 24 : 36;
     const size = Math.max(minTile, Math.min(72, byWidth, byHeight));
 
-    this.dom.boardGrid.style.gap = `${gap}px`;
     this.dom.boardGrid.style.setProperty('--tile-size', `${size}px`);
     this.dom.boardGrid.classList.toggle('compact-tiles', size <= 38);
   }
