@@ -852,13 +852,9 @@ kbd {
 }
 
 .tile-btn {
-  background: radial-gradient(
-    circle at 50% 42%,
-    color-mix(in srgb, var(--tile-accent, #64748b) 24%, #1e293b) 0%,
-    #0f172a 86%
-  );
-  border: 2px solid color-mix(in srgb, var(--tile-accent, #94a3b8) 62%, #334155);
-  border-bottom: 4px solid color-mix(in srgb, var(--tile-accent, #64748b) 55%, #020617);
+  background: radial-gradient(circle at 50% 42%, #1e293b 0%, #0f172a 88%);
+  border: 2px solid #334155;
+  border-bottom: 4px solid #090d16;
   border-radius: 10px;
   cursor: pointer;
   display: flex;
@@ -870,8 +866,8 @@ kbd {
 
 .tile-btn:hover {
   transform: translateY(-2px) scale(1.04);
-  filter: brightness(1.12);
-  border-color: color-mix(in srgb, var(--tile-accent, #cbd5e1) 88%, #ffffff);
+  filter: brightness(1.1);
+  border-color: #64748b;
 }
 
 .tile-inner {

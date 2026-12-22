@@ -24,7 +24,8 @@ const DEFAULT_SAVE = {
   stars: {}, // key: `${diff}_${level}` => 1..3
   bestScores: {}, // key: `${diff}_${level}` => number
   unlockAll: false,
-  artMode: 'svg', // 'svg' | 'official'
+  artMode: 'official', // 'official' | 'svg'
+  artModeMigratedV2: true,
   sfxEnabled: true,
 };
 
@@ -33,11 +34,16 @@ function loadSave() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw);
-    return {
+    const merged = {
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
       unlocked: { ...DEFAULT_SAVE.unlocked, ...(parsed.unlocked || {}) },
     };
+    if (!parsed.artModeMigratedV2) {
+      merged.artMode = 'official';
+      merged.artModeMigratedV2 = true;
+    }
+    return merged;
   } catch {
     return structuredClone(DEFAULT_SAVE);
   }
@@ -737,9 +743,9 @@ class Pikachu2PGame {
 
     // Art mode label
     this.dom.artModeSelect.textContent =
-      this.save.artMode === 'svg'
-        ? '🎨 Ảnh: Anime Vector (Offline)'
-        : '✨ Ảnh: Official Artwork (Online)';
+      this.save.artMode === 'official'
+        ? '✨ Ảnh: Official Artwork (Online)'
+        : '🎨 Ảnh: Vector Offline';
 
     const guestLock = this.isOnlineGuest();
 

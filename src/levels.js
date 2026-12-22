@@ -63,7 +63,7 @@
     gridBonusCols: 2,
     gridBonusRows: 2,
     typeOffset: 10,
-    description: 'Thử thách tối đa! Lên tới 36 nhân vật phim, bàn siêu lớn và áp lực từng giây.',
+    description: 'Thử thách tối đa! Trích xuất ngẫu nhiên từ 100 Pokémon riêng biệt, bàn siêu lớn và áp lực từng giây.',
   },
 };
 
@@ -196,10 +196,10 @@
     shift: 'chaos',
     baseRows: 10,
     baseCols: 14,
-    baseTypes: 36,
+    baseTypes: 48,
     baseTime: 270,
     themeAccent: '#F59E0B',
-    story: 'Màn cuối đỉnh cao! Hội tụ đầy đủ 36 nhân vật phim với gió bão đổi hướng liên hoàn.',
+    story: 'Màn cuối đỉnh cao! Hàng chục loài Pokémon riêng biệt từ kho 100 nhân vật với gió bão đổi hướng liên hoàn.',
   },
 ];
 
@@ -227,7 +227,7 @@ function getLevelConfig(levelNum, difficultyKey) {
   const maxPairs = (rows * cols) / 2;
   const uniqueTypes = Math.max(
     8,
-    Math.min(36, maxPairs, lvl.baseTypes + diff.typeOffset)
+    Math.min(100, maxPairs, lvl.baseTypes + diff.typeOffset)
   );
   const totalTime = Math.round(lvl.baseTime * diff.timeMult);
 
