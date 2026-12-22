@@ -365,10 +365,20 @@ kbd {
   color: #cbd5e1;
 }
 .room-code-display strong {
-  font-size: 1.3rem;
+  font-size: 1.35rem;
   letter-spacing: 0.14em;
   color: #fde047;
   font-family: monospace;
+  user-select: text;
+  cursor: text;
+  background: rgba(15, 23, 42, 0.85);
+  padding: 2px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(250, 204, 21, 0.5);
+}
+
+.join-input-group input {
+  user-select: text;
 }
 
 .room-role-badge {
@@ -852,22 +862,22 @@ kbd {
 }
 
 .tile-btn {
-  background: radial-gradient(circle at 50% 42%, #1e293b 0%, #0f172a 88%);
-  border: 2px solid #334155;
-  border-bottom: 4px solid #090d16;
+  background: linear-gradient(180deg, #ffffff 0%, #e9eef5 100%);
+  border: 2px solid #cbd5e1;
+  border-bottom: 4px solid #94a3b8;
   border-radius: 10px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   transition: transform 0.1s ease, box-shadow 0.12s ease, filter 0.12s ease, border-color 0.12s ease;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
 }
 
 .tile-btn:hover {
   transform: translateY(-2px) scale(1.04);
-  filter: brightness(1.1);
-  border-color: #64748b;
+  filter: brightness(1.04);
+  border-color: #f8fafc;
 }
 
 .tile-inner {
@@ -896,14 +906,13 @@ kbd {
   height: 100%;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.25));
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.28));
 }
 
 .tile-name {
   font-size: clamp(8px, calc(var(--tile-size) * 0.16), 11px);
   font-weight: 800;
-  color: #f1f5f9;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  color: #0f172a;
   line-height: 1.05;
   white-space: nowrap;
   overflow: hidden;
@@ -1170,12 +1179,8 @@ kbd {
   width: 56px;
   height: 56px;
   border-radius: 10px;
-  background: radial-gradient(
-    circle at 50% 45%,
-    color-mix(in srgb, var(--char-accent, #64748b) 25%, #1e293b) 0%,
-    #0f172a 90%
-  );
-  border: 1px solid color-mix(in srgb, var(--char-accent, #94a3b8) 55%, #334155);
+  background: linear-gradient(180deg, #ffffff 0%, #e9eef5 100%);
+  border: 1px solid #cbd5e1;
   display: flex;
   align-items: center;
   justify-content: center;

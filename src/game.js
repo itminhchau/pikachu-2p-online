@@ -157,13 +157,13 @@ class Pikachu2PGame {
       roomCodeText: $('room-code-text'),
       roomRoleBadge: $('room-role-badge'),
       roomPeerStatus: $('room-peer-status'),
+      copyCodeBtn: $('copy-code-btn'),
       copyInviteBtn: $('copy-invite-btn'),
       leaveRoomBtn: $('leave-room-btn'),
       modeButtons: document.querySelectorAll('[data-mode]'),
       diffCards: $('difficulty-grid'),
       levelGrid: $('level-grid'),
       unlockAllBtn: $('unlock-all-btn'),
-      artModeSelect: $('art-mode-toggle'),
       openPokedexBtn: $('open-pokedex-btn'),
       startGameBtn: $('start-game-btn'),
 
@@ -286,6 +286,19 @@ class Pikachu2PGame {
       }
     });
 
+    this.dom.copyCodeBtn.addEventListener('click', async () => {
+      if (!online.roomCode) return;
+      try {
+        await navigator.clipboard.writeText(online.roomCode);
+        this.dom.copyCodeBtn.textContent = '✅ Đã Copy Mã!';
+        setTimeout(() => {
+          this.dom.copyCodeBtn.textContent = '📋 Copy Mã Phòng';
+        }, 2000);
+      } catch {
+        prompt('Copy mã phòng này gửi cho bạn của bạn:', online.roomCode);
+      }
+    });
+
     this.dom.copyInviteBtn.addEventListener('click', async () => {
       if (!online.roomCode) return;
       const url = `${location.origin}${location.pathname}?room=${online.roomCode}`;
@@ -293,7 +306,7 @@ class Pikachu2PGame {
         await navigator.clipboard.writeText(url);
         this.dom.copyInviteBtn.textContent = '✅ Đã Copy Link!';
         setTimeout(() => {
-          this.dom.copyInviteBtn.textContent = '📋 Copy Link Mời Bạn';
+          this.dom.copyInviteBtn.textContent = '🔗 Copy Link Mời';
         }, 2000);
       } catch {
         prompt('Copy link này gửi cho bạn của bạn:', url);
@@ -322,17 +335,6 @@ class Pikachu2PGame {
       this.save.unlockAll = !this.save.unlockAll;
       persistSave(this.save);
       this.renderLevelGrid();
-    });
-
-    // Art mode toggle
-    this.dom.artModeSelect.addEventListener('click', () => {
-      this.save.artMode = this.save.artMode === 'svg' ? 'official' : 'svg';
-      persistSave(this.save);
-      this.renderLobby();
-      this.renderPokedex();
-      if (this.status === 'playing' || this.status === 'paused') {
-        this.renderBoard();
-      }
     });
 
     // Pokédex modal
@@ -741,12 +743,6 @@ class Pikachu2PGame {
       }
     }
 
-    // Art mode label
-    this.dom.artModeSelect.textContent =
-      this.save.artMode === 'official'
-        ? '✨ Ảnh: Official Artwork (Online)'
-        : '🎨 Ảnh: Vector Offline';
-
     const guestLock = this.isOnlineGuest();
 
     // Mode buttons
@@ -852,7 +848,7 @@ class Pikachu2PGame {
       item.style.setProperty('--char-bg', char.bg);
       item.style.setProperty('--char-accent', char.accent);
       item.innerHTML = `
-        <div class="pokedex-art">${getCharacterHTML(char, this.save.artMode)}</div>
+        <div class="pokedex-art">${getCharacterHTML(char, 'official')}</div>
         <div class="pokedex-info">
           <div class="pokedex-name">${char.name}</div>
           <div class="pokedex-type" style="background:${char.accent}">${char.type}</div>
@@ -1056,7 +1052,7 @@ class Pikachu2PGame {
         cell.title = `${char.name} (${char.movie})`;
         cell.innerHTML = `
           <div class="tile-inner">
-            ${getCharacterHTML(char, this.save.artMode)}
+            ${getCharacterHTML(char, 'official')}
             <span class="tile-name">${char.name}</span>
           </div>
           <span class="cursor-tag p1-tag">P1</span>
