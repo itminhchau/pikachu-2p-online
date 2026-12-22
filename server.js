@@ -1,0 +1,630 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { WebSocketServer } = require('ws');
+
+// Reuse the exact same character, level, and game engine logic
+require('./src/characters.js');
+require('./src/levels.js');
+require('./src/engine.js');
+
+const {
+  CHARACTERS,
+  getLevelConfig,
+  createBoard,
+  findConnectionPath,
+  findValidPair,
+  countRemainingTiles,
+  shuffleRemainingBoard,
+  applyBoardShift,
+} = globalThis.PikachuApp;
+
+const PORT = Number(process.env.PORT) || 3000;
+const ROOT_DIR = __dirname;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+const rooms = new Map();
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  do {
+    code = '';
+    for (let i = 0; i < 6; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+  } while (rooms.has(code));
+  return code;
+}
+
+function sendJSON(ws, payload) {
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcast(room, payload, excludeWs = null) {
+  const msg = JSON.stringify(payload);
+  [room.hostWs, room.guestWs].forEach((client) => {
+    if (client && client !== excludeWs && client.readyState === 1) {
+      client.send(msg);
+    }
+  });
+}
+
+function makePlayerState(id, rows = 6, cols = 10) {
+  return {
+    id,
+    score: 0,
+    pairs: 0,
+    combo: 0,
+    maxCombo: 0,
+    lastMatchAt: 0,
+    selected: null,
+    cursor: id === 1 ? { r: 1, c: 1 } : { r: rows, c: cols },
+  };
+}
+
+function serializePlayers(room) {
+  return {
+    1: { ...room.players[1] },
+    2: { ...room.players[2] },
+  };
+}
+
+function stopRoomTimer(room) {
+  if (room.timer) {
+    clearInterval(room.timer);
+    room.timer = null;
+  }
+}
+
+function startRoomTimer(room) {
+  stopRoomTimer(room);
+  room.timer = setInterval(() => {
+    if (room.status !== 'playing') return;
+    room.timeLeft = Math.max(0, room.timeLeft - 1);
+    broadcast(room, { type: 'timer_sync', timeLeft: room.timeLeft });
+    if (room.timeLeft <= 0) {
+      stopRoomTimer(room);
+      room.status = 'lost';
+      broadcast(room, {
+        type: 'game_over',
+        players: serializePlayers(room),
+        remainingPairs: countRemainingTiles(room.board, room.rows, room.cols) / 2,
+      });
+    }
+  }, 1000);
+}
+
+function startMatchInRoom(room, levelNum, difficultyKey, mode) {
+  stopRoomTimer(room);
+  room.settings = {
+    mode: mode || room.settings.mode,
+    difficulty: difficultyKey || room.settings.difficulty,
+    level: Number(levelNum) || room.settings.level,
+  };
+
+  const config = getLevelConfig(room.settings.level, room.settings.difficulty);
+  room.config = config;
+  room.rows = config.rows;
+  room.cols = config.cols;
+  room.totalTime = config.totalTime;
+  room.timeLeft = config.totalTime;
+  room.hintsLeft = config.difficulty.hints;
+  room.shufflesLeft = config.difficulty.shuffles;
+  room.moveCount = 0;
+  room.status = 'playing';
+  room.players = {
+    1: makePlayerState(1, config.rows, config.cols),
+    2: makePlayerState(2, config.rows, config.cols),
+  };
+  room.board = createBoard(config.rows, config.cols, config.uniqueTypes, CHARACTERS);
+
+  broadcast(room, {
+    type: 'game_started',
+    settings: room.settings,
+    board: room.board,
+    rows: room.rows,
+    cols: room.cols,
+    timeLeft: room.timeLeft,
+    totalTime: room.totalTime,
+    hintsLeft: room.hintsLeft,
+    shufflesLeft: room.shufflesLeft,
+    players: serializePlayers(room),
+    versusWins: room.versusWins,
+  });
+
+  startRoomTimer(room);
+}
+
+function handleSelectTile(room, playerId, r, c) {
+  if (room.status !== 'playing') return;
+  if (r < 1 || r > room.rows || c < 1 || c > room.cols) return;
+  const val = room.board[r]?.[c];
+  if (!val) return;
+
+  const p = room.players[playerId];
+  p.cursor = { r, c };
+
+  // Deselect if clicking same tile
+  if (p.selected && p.selected.r === r && p.selected.c === c) {
+    p.selected = null;
+    broadcast(room, {
+      type: 'selection_update',
+      playerId,
+      selected: null,
+      cursor: p.cursor,
+      action: 'deselect',
+    });
+    return;
+  }
+
+  // First selection
+  if (!p.selected) {
+    p.selected = { r, c };
+    broadcast(room, {
+      type: 'selection_update',
+      playerId,
+      selected: p.selected,
+      cursor: p.cursor,
+      action: 'select',
+    });
+    return;
+  }
+
+  // Second selection -> validate match
+  const r1 = p.selected.r;
+  const c1 = p.selected.c;
+  const pathPoints = findConnectionPath(room.board, room.rows, room.cols, r1, c1, r, c);
+
+  if (!pathPoints) {
+    p.combo = 0;
+    p.selected = { r, c };
+    broadcast(room, {
+      type: 'match_fail',
+      playerId,
+      a: { r: r1, c: c1 },
+      b: { r, c },
+      selected: p.selected,
+      players: serializePlayers(room),
+    });
+    return;
+  }
+
+  // Match success!
+  const now = Date.now();
+  const comboWindow = room.config.difficulty.comboWindowMs;
+  if (now - p.lastMatchAt <= comboWindow) {
+    p.combo += 1;
+  } else {
+    p.combo = 1;
+  }
+  p.lastMatchAt = now;
+  p.maxCombo = Math.max(p.maxCombo, p.combo);
+  p.pairs += 1;
+
+  const basePoints = 100 + (p.combo - 1) * 35;
+  const earned = Math.round(basePoints * room.config.difficulty.scoreMult);
+  p.score += earned;
+  p.selected = null;
+
+  if (room.settings.difficulty === 'easy' || p.combo >= 3) {
+    room.timeLeft = Math.min(room.totalTime, room.timeLeft + 1);
+  }
+
+  const a = { r: r1, c: c1 };
+  const b = { r, c };
+  room.board[a.r][a.c] = null;
+  room.board[b.r][b.c] = null;
+
+  const otherId = playerId === 1 ? 2 : 1;
+  const other = room.players[otherId];
+  if (
+    other.selected &&
+    ((other.selected.r === a.r && other.selected.c === a.c) ||
+      (other.selected.r === b.r && other.selected.c === b.c))
+  ) {
+    other.selected = null;
+  }
+
+  const shiftMode = room.config.shift;
+  if (shiftMode !== 'static') {
+    applyBoardShift(room.board, room.rows, room.cols, shiftMode, room.moveCount);
+    if (other.selected) other.selected = null;
+  }
+  room.moveCount += 1;
+
+  const remaining = countRemainingTiles(room.board, room.rows, room.cols);
+  if (remaining === 0) {
+    stopRoomTimer(room);
+    room.status = 'won';
+    const timeBonus = Math.round(room.timeLeft * 15 * room.config.difficulty.scoreMult);
+    const ratio = room.timeLeft / room.totalTime;
+    const stars = ratio >= 0.42 ? 3 : ratio >= 0.18 ? 2 : 1;
+
+    let winner = 'draw';
+    if (room.settings.mode === 'versus') {
+      if (room.players[1].score > room.players[2].score) {
+        room.versusWins.p1 += 1;
+        winner = 'p1';
+      } else if (room.players[2].score > room.players[1].score) {
+        room.versusWins.p2 += 1;
+        winner = 'p2';
+      }
+    }
+
+    broadcast(room, {
+      type: 'match_ok',
+      playerId,
+      a,
+      b,
+      path: pathPoints,
+      earned,
+      combo: p.combo,
+      board: room.board,
+      players: serializePlayers(room),
+      timeLeft: room.timeLeft,
+      autoShuffled: false,
+      cleared: true,
+    });
+
+    broadcast(room, {
+      type: 'level_clear',
+      level: room.settings.level,
+      difficulty: room.settings.difficulty,
+      mode: room.settings.mode,
+      timeLeft: room.timeLeft,
+      timeBonus,
+      stars,
+      winner,
+      versusWins: room.versusWins,
+      players: serializePlayers(room),
+    });
+    return;
+  }
+
+  let autoShuffled = false;
+  if (!findValidPair(room.board, room.rows, room.cols)) {
+    shuffleRemainingBoard(room.board, room.rows, room.cols);
+    autoShuffled = true;
+  }
+
+  broadcast(room, {
+    type: 'match_ok',
+    playerId,
+    a,
+    b,
+    path: pathPoints,
+    earned,
+    combo: p.combo,
+    board: room.board,
+    players: serializePlayers(room),
+    timeLeft: room.timeLeft,
+    autoShuffled,
+    cleared: false,
+  });
+}
+
+// HTTP Server for static files + /health
+const server = http.createServer((req, res) => {
+  const reqPath = (req.url || '/').split('?')[0];
+
+  if (reqPath === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, activeRooms: rooms.size }));
+    return;
+  }
+
+  const safePath = path.normalize(reqPath === '/' ? '/index.html' : reqPath).replace(/^(\.\.[/\\])+/, '');
+  const fullPath = path.join(ROOT_DIR, safePath);
+
+  if (!fullPath.startsWith(ROOT_DIR)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  fs.stat(fullPath, (err, stat) => {
+    if (err || !stat.isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
+    const ext = path.extname(fullPath).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    fs.createReadStream(fullPath).pipe(res);
+  });
+});
+
+// WebSocket Server
+const wss = new WebSocketServer({ server });
+
+wss.on('connection', (ws) => {
+  ws.isAlive = true;
+  ws.roomCode = null;
+  ws.playerId = null;
+
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+
+    if (msg.type === 'create_room') {
+      leaveCurrentRoom(ws);
+      const code = generateRoomCode();
+      const room = {
+        code,
+        hostWs: ws,
+        guestWs: null,
+        settings: {
+          mode: msg.settings?.mode || 'coop',
+          difficulty: msg.settings?.difficulty || 'normal',
+          level: Number(msg.settings?.level) || 1,
+        },
+        status: 'lobby',
+        board: [],
+        rows: 0,
+        cols: 0,
+        config: null,
+        timeLeft: 0,
+        totalTime: 0,
+        hintsLeft: 0,
+        shufflesLeft: 0,
+        moveCount: 0,
+        versusWins: { p1: 0, p2: 0 },
+        players: { 1: makePlayerState(1), 2: makePlayerState(2) },
+        timer: null,
+      };
+      rooms.set(code, room);
+      ws.roomCode = code;
+      ws.playerId = 1;
+
+      sendJSON(ws, {
+        type: 'room_joined',
+        code,
+        playerId: 1,
+        hasGuest: false,
+        settings: room.settings,
+      });
+      return;
+    }
+
+    if (msg.type === 'join_room') {
+      const code = String(msg.code || '').trim().toUpperCase();
+      const room = rooms.get(code);
+      if (!room) {
+        sendJSON(ws, { type: 'room_error', message: `Không tìm thấy phòng "${code}".` });
+        return;
+      }
+      if (room.guestWs && room.guestWs !== ws && room.guestWs.readyState === 1) {
+        sendJSON(ws, { type: 'room_error', message: `Phòng "${code}" đã đủ 2 người chơi.` });
+        return;
+      }
+
+      leaveCurrentRoom(ws);
+      room.guestWs = ws;
+      ws.roomCode = code;
+      ws.playerId = 2;
+
+      sendJSON(ws, {
+        type: 'room_joined',
+        code,
+        playerId: 2,
+        hasGuest: true,
+        settings: room.settings,
+      });
+
+      broadcast(room, {
+        type: 'room_updated',
+        code,
+        hasGuest: true,
+        settings: room.settings,
+      });
+
+      if (room.status === 'playing' || room.status === 'paused') {
+        sendJSON(ws, {
+          type: 'game_started',
+          settings: room.settings,
+          board: room.board,
+          rows: room.rows,
+          cols: room.cols,
+          timeLeft: room.timeLeft,
+          totalTime: room.totalTime,
+          hintsLeft: room.hintsLeft,
+          shufflesLeft: room.shufflesLeft,
+          players: serializePlayers(room),
+          versusWins: room.versusWins,
+        });
+      }
+      return;
+    }
+
+    const room = ws.roomCode ? rooms.get(ws.roomCode) : null;
+    if (!room) return;
+
+    if (msg.type === 'leave_room') {
+      leaveCurrentRoom(ws);
+      sendJSON(ws, { type: 'room_left' });
+      return;
+    }
+
+    if (msg.type === 'update_settings' && ws.playerId === 1 && room.status === 'lobby') {
+      room.settings = {
+        mode: msg.settings?.mode || room.settings.mode,
+        difficulty: msg.settings?.difficulty || room.settings.difficulty,
+        level: Number(msg.settings?.level) || room.settings.level,
+      };
+      broadcast(room, {
+        type: 'room_updated',
+        code: room.code,
+        hasGuest: !!(room.guestWs && room.guestWs.readyState === 1),
+        settings: room.settings,
+      });
+      return;
+    }
+
+    if (msg.type === 'start_level') {
+      // Host can always start; both can trigger retry/next after finishing
+      if (ws.playerId === 1 || room.status === 'won' || room.status === 'lost') {
+        startMatchInRoom(room, msg.level, msg.difficulty, msg.mode);
+      }
+      return;
+    }
+
+    if (msg.type === 'cursor_move' && room.status === 'playing') {
+      const r = Number(msg.r);
+      const c = Number(msg.c);
+      if (r >= 1 && r <= room.rows && c >= 1 && c <= room.cols) {
+        room.players[ws.playerId].cursor = { r, c };
+        broadcast(
+          room,
+          { type: 'remote_cursor', playerId: ws.playerId, r, c },
+          ws
+        );
+      }
+      return;
+    }
+
+    if (msg.type === 'select_tile') {
+      handleSelectTile(room, ws.playerId, Number(msg.r), Number(msg.c));
+      return;
+    }
+
+    if (msg.type === 'use_hint' && room.status === 'playing') {
+      if (room.hintsLeft <= 0) return;
+      const pair = findValidPair(room.board, room.rows, room.cols);
+      if (!pair) return;
+      room.hintsLeft -= 1;
+      broadcast(room, {
+        type: 'hint_shown',
+        pair,
+        hintsLeft: room.hintsLeft,
+        byPlayer: ws.playerId,
+      });
+      return;
+    }
+
+    if (msg.type === 'use_shuffle' && room.status === 'playing') {
+      if (room.shufflesLeft <= 0) return;
+      room.shufflesLeft -= 1;
+      room.players[1].selected = null;
+      room.players[2].selected = null;
+      shuffleRemainingBoard(room.board, room.rows, room.cols);
+      broadcast(room, {
+        type: 'board_shuffled',
+        board: room.board,
+        shufflesLeft: room.shufflesLeft,
+        byPlayer: ws.playerId,
+      });
+      return;
+    }
+
+    if (msg.type === 'toggle_pause') {
+      if (room.status !== 'playing' && room.status !== 'paused') return;
+      const paused = typeof msg.paused === 'boolean' ? msg.paused : room.status === 'playing';
+      room.status = paused ? 'paused' : 'playing';
+      broadcast(room, { type: 'pause_changed', paused, byPlayer: ws.playerId });
+      return;
+    }
+
+    if (msg.type === 'emote') {
+      const text = String(msg.text || '').slice(0, 40);
+      if (text) {
+        broadcast(room, { type: 'emote', playerId: ws.playerId, text });
+      }
+      return;
+    }
+
+    if (msg.type === 'quit_to_lobby') {
+      stopRoomTimer(room);
+      room.status = 'lobby';
+      broadcast(room, {
+        type: 'returned_to_lobby',
+        byPlayer: ws.playerId,
+        settings: room.settings,
+      });
+    }
+  });
+
+  ws.on('close', () => {
+    leaveCurrentRoom(ws);
+  });
+});
+
+function leaveCurrentRoom(ws) {
+  if (!ws.roomCode) return;
+  const room = rooms.get(ws.roomCode);
+  const oldPlayerId = ws.playerId;
+  ws.roomCode = null;
+  ws.playerId = null;
+  if (!room) return;
+
+  if (oldPlayerId === 1 && room.hostWs === ws) {
+    // If host leaves, promote guest or close room
+    if (room.guestWs && room.guestWs.readyState === 1) {
+      room.hostWs = room.guestWs;
+      room.guestWs = null;
+      room.hostWs.playerId = 1;
+      stopRoomTimer(room);
+      room.status = 'lobby';
+      sendJSON(room.hostWs, {
+        type: 'host_promoted',
+        code: room.code,
+        playerId: 1,
+        hasGuest: false,
+        settings: room.settings,
+      });
+    } else {
+      stopRoomTimer(room);
+      rooms.delete(room.code);
+    }
+  } else if (oldPlayerId === 2 && room.guestWs === ws) {
+    room.guestWs = null;
+    if (room.hostWs && room.hostWs.readyState === 1) {
+      sendJSON(room.hostWs, {
+        type: 'peer_left',
+        code: room.code,
+        hasGuest: false,
+        settings: room.settings,
+      });
+    } else {
+      stopRoomTimer(room);
+      rooms.delete(room.code);
+    }
+  }
+}
+
+// Keep WebSocket connections alive across cloud proxies
+const heartbeat = setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (!ws.isAlive) {
+      ws.terminate();
+      return;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  });
+}, 25000);
+
+wss.on('close', () => clearInterval(heartbeat));
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Pikachu 2P Online server running on http://localhost:${PORT}`);
+});

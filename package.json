@@ -1,0 +1,15 @@
+{
+  "name": "pikachu-2p-online",
+  "version": "1.0.0",
+  "description": "Game Pikachu 2 người chơi vượt ải online với 36 nhân vật phim Pikachu",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
