@@ -235,8 +235,11 @@ function pathManhattanLength(points) {
   if (shiftMode === 'alternating') {
     const cycle = ['down', 'up', 'left', 'right'];
     effectiveMode = cycle[moveIndex % cycle.length];
+  } else if (shiftMode === 'wave') {
+    const cycle = ['convergeX', 'divergeX', 'convergeY', 'divergeY'];
+    effectiveMode = cycle[moveIndex % cycle.length];
   } else if (shiftMode === 'chaos') {
-    const cycle = ['convergeX', 'down', 'divergeX', 'up', 'left', 'right', 'convergeY'];
+    const cycle = ['convergeX', 'down', 'divergeX', 'up', 'left', 'right', 'convergeY', 'divergeY'];
     effectiveMode = cycle[moveIndex % cycle.length];
   }
 
@@ -292,16 +295,17 @@ function pathManhattanLength(points) {
       for (let c = 1; c <= mid; c++) board[r][c] = leftShifted[c - 1];
       for (let c = mid + 1; c <= cols; c++) board[r][c] = rightShifted[c - mid - 1];
     }
-  } else if (effectiveMode === 'convergeY') {
+  } else if (effectiveMode === 'convergeY' || effectiveMode === 'divergeY') {
     const mid = Math.floor(rows / 2);
+    const isConverge = effectiveMode === 'convergeY';
     for (let c = 1; c <= cols; c++) {
       const topHalf = [];
       for (let r = 1; r <= mid; r++) topHalf.push(board[r][c]);
       const bottomHalf = [];
       for (let r = mid + 1; r <= rows; r++) bottomHalf.push(board[r][c]);
 
-      const topShifted = compactLine(topHalf, true);
-      const bottomShifted = compactLine(bottomHalf, false);
+      const topShifted = compactLine(topHalf, isConverge);
+      const bottomShifted = compactLine(bottomHalf, !isConverge);
 
       for (let r = 1; r <= mid; r++) board[r][c] = topShifted[r - 1];
       for (let r = mid + 1; r <= rows; r++) board[r][c] = bottomShifted[r - mid - 1];

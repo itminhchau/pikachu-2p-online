@@ -419,7 +419,7 @@ class Pikachu2PGame {
     // Result modal
     this.dom.resultNextBtn.addEventListener('click', () => {
       this.dom.resultModal.classList.add('hidden');
-      const nextLvl = Math.min(10, this.currentLevel + 1);
+      const nextLvl = Math.min(LEVELS.length, this.currentLevel + 1);
       if (this.isOnlineActive()) {
         online.send('start_level', {
           level: nextLvl,
@@ -792,7 +792,7 @@ class Pikachu2PGame {
   renderLevelGrid() {
     const maxUnlocked = this.save.unlocked[this.difficulty] || 1;
     this.dom.unlockAllBtn.textContent = this.save.unlockAll
-      ? '🔓 Đang mở tự do 10 màn'
+      ? `🔓 Đang mở tự do ${LEVELS.length} màn`
       : '🔒 Chế độ vượt từng màn (Bấm để mở hết)';
 
     this.dom.levelGrid.innerHTML = '';
@@ -966,7 +966,7 @@ class Pikachu2PGame {
   }
 
   updateHUD() {
-    this.dom.hudLevelTitle.textContent = `Ải ${this.config.level}/10: ${this.config.name}`;
+    this.dom.hudLevelTitle.textContent = `Ải ${this.config.level}/${LEVELS.length}: ${this.config.name}`;
     this.dom.hudShiftBadge.textContent = `Luật: ${this.config.shiftLabel}`;
     this.dom.hudDiffBadge.textContent = this.config.difficulty.name;
     this.dom.hudDiffBadge.style.background = this.config.difficulty.badgeColor;
@@ -1491,7 +1491,7 @@ class Pikachu2PGame {
     this.save.bestScores[key] = Math.max(this.save.bestScores[key] || 0, finalScore);
 
     const currentMax = this.save.unlocked[this.difficulty] || 1;
-    if (this.currentLevel >= currentMax && this.currentLevel < 10) {
+    if (this.currentLevel >= currentMax && this.currentLevel < LEVELS.length) {
       this.save.unlocked[this.difficulty] = this.currentLevel + 1;
     }
     persistSave(this.save);
@@ -1504,8 +1504,8 @@ class Pikachu2PGame {
     }
 
     this.dom.resultTitle.textContent =
-      this.currentLevel === 10
-        ? '👑 PHÁ ĐẢO ĐỈNH NÚI BẠC!'
+      this.currentLevel === LEVELS.length
+        ? '👑 PHÁ ĐẢO TOÀN BỘ 20 ẢI!'
         : `🎉 Vượt Ải ${this.currentLevel} Thành Công!`;
 
     this.dom.resultSubtitle.textContent =
@@ -1522,7 +1522,7 @@ class Pikachu2PGame {
       <div class="stat-row total"><span>Tổng điểm màn:</span><strong>${finalScore.toLocaleString('vi-VN')}</strong></div>
     `;
 
-    this.dom.resultNextBtn.classList.toggle('hidden', this.currentLevel >= 10);
+    this.dom.resultNextBtn.classList.toggle('hidden', this.currentLevel >= LEVELS.length);
     this.dom.resultModal.classList.remove('hidden');
   }
 
