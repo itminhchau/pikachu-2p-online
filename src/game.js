@@ -449,7 +449,12 @@ class Pikachu2PGame {
 
     // Global keyboard controls for 2 players
     window.addEventListener('keydown', (e) => this.handleKeyDown(e));
-    window.addEventListener('resize', () => this.syncCanvasSize());
+    window.addEventListener('resize', () => {
+      if (this.status === 'playing' || this.status === 'paused') {
+        this.computeTileSize();
+      }
+      this.syncCanvasSize();
+    });
   }
 
   showScreen(screenName) {
@@ -1082,12 +1087,22 @@ class Pikachu2PGame {
 
   computeTileSize() {
     const stageRect = this.dom.boardStage.getBoundingClientRect();
-    const availW = Math.max(320, stageRect.width - 24);
-    const availH = Math.max(280, window.innerHeight - 235);
+    const isMobile = window.innerWidth <= 640;
+    const padW = isMobile ? 10 : 24;
+    const gap = isMobile ? 2 : 3;
+    const totalGapW = (this.cols + 1) * gap;
+    const availW = Math.max(240, (stageRect.width || window.innerWidth - 20) - padW - totalGapW);
+
+    const reservedH = isMobile ? 265 : 235;
+    const availH = Math.max(200, window.innerHeight - reservedH - (this.rows + 1) * gap);
+
     const byWidth = Math.floor(availW / (this.cols + 2));
     const byHeight = Math.floor(availH / (this.rows + 2));
-    const size = Math.max(36, Math.min(72, byWidth, byHeight));
+    const minTile = isMobile ? 24 : 36;
+    const size = Math.max(minTile, Math.min(72, byWidth, byHeight));
+
     this.dom.boardGrid.style.setProperty('--tile-size', `${size}px`);
+    this.dom.boardGrid.classList.toggle('compact-tiles', size <= 38);
   }
 
   resolveMousePlayer() {
