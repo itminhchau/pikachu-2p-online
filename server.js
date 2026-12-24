@@ -31,6 +31,7 @@ let totalVisits = 0;
 const recentVisitIps = new Map();
 let gameLocked = false;
 let lockMessage = '🔒 Trò chơi hiện đang tạm khóa bởi quản trị viên. Vui lòng quay lại sau!';
+let lastNtfyInfo = { status: null, error: null, at: null };
 
 function isValidAdminKey(provided) {
   if (typeof provided !== 'string' || !ADMIN_KEY) return false;
@@ -82,26 +83,30 @@ function getVisitorKey(req) {
 }
 
 async function sendNtfyAlert(title, message, tags = 'video_game,zap') {
-  if (!NTFY_TOPIC || typeof fetch !== 'function') return;
+  if (!NTFY_TOPIC || typeof fetch !== 'function') return { ok: false, error: 'NTFY_TOPIC empty' };
   try {
     const res = await fetch(`${NTFY_SERVER}/${encodeURIComponent(NTFY_TOPIC)}`, {
       method: 'POST',
       headers: {
         Title: title,
         Tags: tags,
-        Priority: 'default',
+        Priority: 'high',
         'Content-Type': 'text/plain; charset=utf-8',
       },
       body: message,
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(8000),
     });
+    lastNtfyInfo = { status: res.status, error: res.ok ? null : await res.text().catch(() => ''), at: new Date().toISOString() };
     if (!res.ok) {
-      console.warn(`ntfy returned status ${res.status}`);
-    } else {
-      console.log(`[ntfy] notified topic=${NTFY_TOPIC} status=${res.status}`);
+      console.warn(`ntfy returned status ${res.status}: ${lastNtfyInfo.error}`);
+      return { ok: false, ...lastNtfyInfo };
     }
+    console.log(`[ntfy] notified topic=${NTFY_TOPIC} status=${res.status}`);
+    return { ok: true, ...lastNtfyInfo };
   } catch (err) {
+    lastNtfyInfo = { status: 0, error: err.message, at: new Date().toISOString() };
     console.warn('ntfy alert failed:', err.message);
+    return { ok: false, ...lastNtfyInfo };
   }
 }
 
@@ -409,6 +414,7 @@ const server = http.createServer(async (req, res) => {
       onlineCount: wss.clients.size,
       activeRooms: rooms.size,
       totalVisits,
+      lastNtfyInfo,
     });
     return;
   }
@@ -508,6 +514,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (reqPath === '/api/admin/test-ntfy' && req.method === 'POST') {
+      const result = await sendNtfyAlert(
+        'Pikachu 2P Online - Test Admin',
+        `🔔 Kiểm tra thông báo từ Admin!\n👥 Đang online: ${wss.clients.size} người\n📊 Tổng lượt: ${totalVisits}`
+      );
+      sendApiJson(res, 200, result);
+      return;
+    }
+
     sendApiJson(res, 404, { ok: false, error: 'API not found' });
     return;
   }
@@ -528,7 +543,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const ext = path.extname(fullPath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    const headers = { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' };
+    if (ext === '.html' || ext === '.js' || ext === '.css') {
+      headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
+    }
+    res.writeHead(200, headers);
     fs.createReadStream(fullPath).pipe(res);
   });
 });
