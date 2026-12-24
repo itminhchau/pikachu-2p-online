@@ -1,15 +1,28 @@
 {
   "name": "pikachu-2p-online",
   "version": "1.0.0",
-  "description": "Game Pikachu 2 người chơi vượt ải online với 36 nhân vật phim Pikachu",
+  "description": "Game nối hình 2 người chơi với 20 ải và 100 nhân vật",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "prestart": "node scripts/ensure-build.mjs",
+    "test": "npm run build && node tests/smoke.cjs",
+    "build": "tsc --noEmit && vite build"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.12.0"
   },
   "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
   }
 }

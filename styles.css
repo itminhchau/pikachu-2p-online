@@ -1429,3 +1429,4 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+.character-art { display: contents; }

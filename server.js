@@ -21,7 +21,7 @@ const {
 } = globalThis.PikachuApp;
 
 const PORT = Number(process.env.PORT) || 3000;
-const ROOT_DIR = __dirname;
+const ROOT_DIR = path.join(__dirname, "dist");
 const NTFY_TOPIC = (process.env.NTFY_TOPIC ?? 'pikachu-chau-2026-notify').trim();
 const NTFY_SERVER = (process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
 const NTFY_TOKEN = (process.env.NTFY_TOKEN || '').trim();

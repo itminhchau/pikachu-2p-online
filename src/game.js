@@ -1,10 +1,7 @@
-(function (global) {
+
   const {
     CHARACTERS,
-    getCharacterHTML,
-    DIFFICULTIES,
     LEVELS,
-    SHIFT_LABELS,
     getLevelConfig,
     createBoard,
     findConnectionPath,
@@ -14,7 +11,7 @@
     applyBoardShift,
     sound,
     online,
-  } = global.PikachuApp;
+  } = window.PikachuApp;
 
 const STORAGE_KEY = 'pikachu_2p_save_v1';
 const CHAR_MAP = new Map(CHARACTERS.map((c) => [c.id, c]));
@@ -57,8 +54,9 @@ function persistSave(save) {
   }
 }
 
-class Pikachu2PGame {
-  constructor() {
+export class Pikachu2PGame {
+  constructor(views) {
+    this.views = views;
     this.save = loadSave();
     sound.sfxEnabled = this.save.sfxEnabled;
 
@@ -118,7 +116,7 @@ class Pikachu2PGame {
     this.bindEvents();
     this.bindOnlineEvents();
     this.renderLobby();
-    this.renderPokedex();
+
     this.showScreen('lobby');
     this.checkInviteQueryParam();
     if (online.canUseOnline()) {
@@ -164,8 +162,6 @@ class Pikachu2PGame {
       copyInviteBtn: $('copy-invite-btn'),
       leaveRoomBtn: $('leave-room-btn'),
       modeButtons: document.querySelectorAll('[data-mode]'),
-      diffCards: $('difficulty-grid'),
-      levelGrid: $('level-grid'),
       unlockAllBtn: $('unlock-all-btn'),
       openPokedexBtn: $('open-pokedex-btn'),
       livePresencePill: $('live-presence-pill'),
@@ -173,7 +169,6 @@ class Pikachu2PGame {
 
       // Modals
       pokedexModal: $('pokedex-modal'),
-      pokedexGrid: $('pokedex-grid'),
       closePokedexBtn: $('close-pokedex-btn'),
       resultModal: $('result-modal'),
       pauseModal: $('pause-modal'),
@@ -800,36 +795,14 @@ class Pikachu2PGame {
       b.disabled = guestLock;
     });
 
-    // Difficulty cards
-    this.dom.diffCards.innerHTML = '';
-    Object.values(DIFFICULTIES).forEach((diff) => {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = `diff-card ${this.difficulty === diff.id ? 'active' : ''}`;
-      card.disabled = guestLock;
-      card.style.setProperty('--diff-color', diff.badgeColor);
-      card.innerHTML = `
-        <div class="diff-card-head">
-          <span class="diff-badge" style="background:${diff.badgeColor}">${diff.name}</span>
-          <span class="diff-mult">x${diff.scoreMult} điểm</span>
-        </div>
-        <div class="diff-sub">${diff.subtitle}</div>
-        <p class="diff-desc">${diff.description}</p>
-      `;
-      card.addEventListener('click', () => {
-        if (this.isOnlineGuest()) return;
-        this.difficulty = diff.id;
-        // Clamp selected level to unlocked level unless unlockAll
-        const maxUnlocked = this.save.unlocked[this.difficulty] || 1;
-        if (!this.save.unlockAll && this.currentLevel > maxUnlocked) {
-          this.currentLevel = maxUnlocked;
-        }
-        this.syncOnlineLobbySettings();
-        this.renderLobby();
-      });
-      this.dom.diffCards.appendChild(card);
+    this.views.difficulty(this.difficulty, guestLock, (id) => {
+      this.difficulty = id;
+      if (!this.save.unlockAll) {
+        this.currentLevel = Math.min(this.currentLevel, this.save.unlocked[id] || 1);
+      }
+      this.syncOnlineLobbySettings();
+      this.renderLobby();
     });
-
     this.renderLevelGrid();
   }
 
@@ -839,73 +812,28 @@ class Pikachu2PGame {
       ? `🔓 Đang mở tự do ${LEVELS.length} màn`
       : '🔒 Chế độ vượt từng màn (Bấm để mở hết)';
 
-    this.dom.levelGrid.innerHTML = '';
-    LEVELS.forEach((lvl) => {
-      const isUnlocked =
-        this.isOnlineActive() || this.save.unlockAll || lvl.level <= maxUnlocked;
-      const key = `${this.difficulty}_${lvl.level}`;
-      const stars = this.save.stars[key] || 0;
-      const cfg = getLevelConfig(lvl.level, this.difficulty);
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `level-card ${this.currentLevel === lvl.level ? 'active' : ''} ${
-        isUnlocked ? '' : 'locked'
-      }`;
-      btn.disabled = !isUnlocked || this.isOnlineGuest();
-      btn.style.setProperty('--lvl-accent', lvl.themeAccent);
-
-      const starsHtml = [1, 2, 3]
-        .map((n) => `<span class="star ${n <= stars ? 'filled' : ''}">★</span>`)
-        .join('');
-
-      btn.innerHTML = `
-        <div class="level-card-top">
-          <span class="level-num">Ải ${lvl.level}</span>
-          <span class="level-stars">${isUnlocked ? starsHtml : '🔒'}</span>
-        </div>
-        <div class="level-name">${lvl.name}</div>
-        <div class="level-meta">${cfg.rows}×${cfg.cols} • ${SHIFT_LABELS[lvl.shift]}</div>
-      `;
-      btn.addEventListener('click', () => {
-        if (this.isOnlineGuest()) return;
-        this.currentLevel = lvl.level;
+    this.views.level({
+      difficulty: this.difficulty, current: this.currentLevel,
+      max: this.isOnlineActive() || this.save.unlockAll ? Infinity : maxUnlocked,
+      guest: this.isOnlineGuest(), stars: this.save.stars,
+      select: (level) => {
+        this.currentLevel = level;
         this.syncOnlineLobbySettings();
         this.renderLevelGrid();
-      });
-      this.dom.levelGrid.appendChild(btn);
+      }
     });
 
     const selectedCfg = getLevelConfig(this.currentLevel, this.difficulty);
     if (this.isOnlineGuest()) {
       this.dom.startGameBtn.disabled = true;
-      this.dom.startGameBtn.innerHTML = `⏳ Chờ Chủ Phòng (P1) Bắt Đầu Ải ${selectedCfg.level}: ${selectedCfg.name}`;
+      this.dom.startGameBtn.textContent = `⏳ Chờ Chủ Phòng (P1) Bắt Đầu Ải ${selectedCfg.level}: ${selectedCfg.name}`;
     } else if (this.playType === 'online' && !online.roomCode) {
       this.dom.startGameBtn.disabled = false;
-      this.dom.startGameBtn.innerHTML = `🌐 Hãy Tạo Phòng Hoặc Vào Phòng Trước`;
+      this.dom.startGameBtn.textContent = `🌐 Hãy Tạo Phòng Hoặc Vào Phòng Trước`;
     } else {
       this.dom.startGameBtn.disabled = false;
-      this.dom.startGameBtn.innerHTML = `⚡ Bắt Đầu Ải ${selectedCfg.level}: ${selectedCfg.name} (${selectedCfg.difficulty.name})`;
+      this.dom.startGameBtn.textContent = `⚡ Bắt Đầu Ải ${selectedCfg.level}: ${selectedCfg.name} (${selectedCfg.difficulty.name})`;
     }
-  }
-
-  renderPokedex() {
-    this.dom.pokedexGrid.innerHTML = '';
-    CHARACTERS.forEach((char) => {
-      const item = document.createElement('div');
-      item.className = 'pokedex-card';
-      item.style.setProperty('--char-bg', char.bg);
-      item.style.setProperty('--char-accent', char.accent);
-      item.innerHTML = `
-        <div class="pokedex-art">${getCharacterHTML(char, 'official')}</div>
-        <div class="pokedex-info">
-          <div class="pokedex-name">${char.name}</div>
-          <div class="pokedex-type" style="background:${char.accent}">${char.type}</div>
-          <div class="pokedex-movie">${char.movie}</div>
-        </div>
-      `;
-      this.dom.pokedexGrid.appendChild(item);
-    });
   }
 
   startLevel(levelNum, difficultyKey) {
@@ -1073,55 +1001,6 @@ class Pikachu2PGame {
     // Dynamically adjust tile size to fit viewport comfortably
     this.computeTileSize();
 
-    grid.innerHTML = '';
-    for (let r = 0; r <= this.rows + 1; r++) {
-      for (let c = 0; c <= this.cols + 1; c++) {
-        const isBorder = r === 0 || r === this.rows + 1 || c === 0 || c === this.cols + 1;
-        const cell = document.createElement('div');
-        cell.dataset.r = r;
-        cell.dataset.c = c;
-
-        if (isBorder) {
-          cell.className = 'board-cell border-cell';
-          grid.appendChild(cell);
-          continue;
-        }
-
-        const charId = this.board[r][c];
-        if (!charId) {
-          cell.className = 'board-cell empty-cell';
-          grid.appendChild(cell);
-          continue;
-        }
-
-        const char = CHAR_MAP.get(charId);
-        cell.className = 'board-cell tile-btn';
-        cell.title = `${char.name} (${char.movie})`;
-        cell.innerHTML = `
-          <div class="tile-inner">
-            ${getCharacterHTML(char, 'official')}
-          </div>
-          <span class="cursor-tag p1-tag">P1</span>
-          <span class="cursor-tag p2-tag">P2</span>
-        `;
-
-        cell.addEventListener('click', () => {
-          if (this.status !== 'playing') return;
-          if (this.isOnlineActive()) {
-            const myId = online.myPlayerId;
-            this.players[myId].cursor = { r, c };
-            online.send('select_tile', { r, c });
-            return;
-          }
-          const targetPlayer = this.resolveMousePlayer();
-          this.players[targetPlayer].cursor = { r, c };
-          this.handleTileSelect(targetPlayer, r, c);
-        });
-
-        grid.appendChild(cell);
-      }
-    }
-
     this.refreshTileHighlights();
     requestAnimationFrame(() => this.syncCanvasSize());
   }
@@ -1156,32 +1035,22 @@ class Pikachu2PGame {
   }
 
   refreshTileHighlights() {
-    const p1 = this.players[1];
-    const p2 = this.players[2];
-
-    const cells = this.dom.boardGrid.children;
-    for (let i = 0; i < cells.length; i++) {
-      const el = cells[i];
-      const r = Number(el.dataset.r);
-      const c = Number(el.dataset.c);
-      if (r < 1 || r > this.rows || c < 1 || c > this.cols) continue;
-
-      const isP1Cursor = p1.cursor.r === r && p1.cursor.c === c;
-      const isP2Cursor = p2.cursor.r === r && p2.cursor.c === c;
-      const isP1Sel = p1.selected && p1.selected.r === r && p1.selected.c === c;
-      const isP2Sel = p2.selected && p2.selected.r === r && p2.selected.c === c;
-      const isHint =
-        this.hintPair &&
-        ((this.hintPair.a.r === r && this.hintPair.a.c === c) ||
-          (this.hintPair.b.r === r && this.hintPair.b.c === c));
-
-      el.classList.toggle('p1-cursor', isP1Cursor);
-      el.classList.toggle('p2-cursor', isP2Cursor);
-      el.classList.toggle('p1-selected', !!isP1Sel);
-      el.classList.toggle('p2-selected', !!isP2Sel);
-      el.classList.toggle('hint-glow', !!isHint);
-    }
+    if (!this.board.length) return;
+    this.views.board(this.board, this.players, this.hintPair, this.selectCell);
   }
+
+  selectCell = (r, c) => {
+          if (this.status !== 'playing') return;
+          if (this.isOnlineActive()) {
+            const myId = online.myPlayerId;
+            this.players[myId].cursor = { r, c };
+            online.send('select_tile', { r, c });
+            return;
+          }
+          const targetPlayer = this.resolveMousePlayer();
+          this.players[targetPlayer].cursor = { r, c };
+          this.handleTileSelect(targetPlayer, r, c);
+  };
 
   handleKeyDown(e) {
     if (this.dom.lockOverlay && !this.dom.lockOverlay.classList.contains('hidden')) return;
@@ -1722,8 +1591,3 @@ class Pikachu2PGame {
     ctx.stroke();
   }
 }
-
-window.addEventListener('DOMContentLoaded', () => {
-  new Pikachu2PGame();
-});
-})(window);
