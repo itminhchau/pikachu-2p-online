@@ -20,8 +20,6 @@ const server = spawn(process.execPath, ['tests/room-clock.cjs'], {
     DISCORD_WEBHOOK_URL: 'http://127.0.0.1:' + (port + 1),
     GAME_PUBLIC_URL: url,
     PORT: String(port),
-    NTFY_TOPIC: '',
-    TELEGRAM_BOT_TOKEN: '',
     ADMIN_KEY: 'local-smoke',
   },
   stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
@@ -186,8 +184,9 @@ async function run() {
     await admin.fill('#admin-key-input', 'local-smoke');
     await admin.click('#login-btn');
     await admin.waitForSelector('.room-item');
-    await admin.click('#test-ntfy-btn');
-    await admin.getByText(/discord: HTTP 204/).waitFor();
+    await admin.click('#test-discord-btn');
+    await admin.getByText(/Discord: HTTP 204/).waitFor();
+    assert.ok(alerts.at(-1).content.includes('Test Admin'));
     await admin.fill('#lock-msg-input', 'Bảo trì');
     await admin.click('#toggle-lock-btn');
     await a.waitForSelector('#lock-overlay');

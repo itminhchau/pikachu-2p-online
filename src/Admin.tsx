@@ -76,13 +76,8 @@ function Admin() {
   async function test() {
     setResult('Đang gửi thử...');
     try {
-      type Channel = { channel: string; ok: boolean; status: number };
-      const data = await api<{ channels: Channel[] }>(key, 'test-ntfy', {});
-      const results = data.channels.map(({channel, ok, status}) =>
-        `${ok ? '✅' : '⚠️'} ${channel}: ${status ? 'HTTP ' + status : 'Lỗi kết nối'}`
-      );
-      if (!data.channels.some(c => c.channel === 'discord')) results.unshift('Discord chưa cấu hình');
-      setResult(results.join(' · '));
+      const data = await api<{ ok: boolean; status?: number; error?: string }>(key, 'test-discord', {});
+      setResult(data.error || (data.ok ? '✅ Discord: HTTP ' : '⚠️ Discord: HTTP ') + data.status);
     } catch (e) {
       setResult('❌ ' + (e as Error).message);
     }
@@ -182,14 +177,14 @@ function Admin() {
               {locked ? '🔓 MỞ KHÓA GAME LẠI' : '🔒 KHÓA GAME NGAY'}
             </button>}
             <button
-              id="test-ntfy-btn"
+              id="test-discord-btn"
               className="btn btn-primary"
               style={{ marginTop: 10 }}
               onClick={test}
             >
-              🔔 Gửi Thử Thông Báo
+              🔔 Gửi thử qua Discord
             </button>
-            <div id="ntfy-test-result">{result}</div>
+            <div id="discord-test-result">{result}</div>
           </div>
           <div className="panel">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
