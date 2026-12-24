@@ -22,7 +22,9 @@
     getTabSessionId() {
       const key = 'pikachu_tab_cid';
       try {
-        let id = sessionStorage.getItem(key);
+        const navEntry = performance.getEntriesByType?.('navigation')?.[0];
+        const isReload = navEntry && navEntry.type === 'reload';
+        let id = isReload ? sessionStorage.getItem(key) : null;
         if (!id) {
           id =
             typeof crypto !== 'undefined' && crypto.randomUUID

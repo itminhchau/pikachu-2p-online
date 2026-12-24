@@ -24,7 +24,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = __dirname;
 const NTFY_TOPIC = (process.env.NTFY_TOPIC ?? 'pikachu-chau-2026-notify').trim();
 const NTFY_SERVER = (process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
-const VISIT_COOLDOWN_MS = 2 * 60 * 1000; // Avoid spamming phone on rapid F5 refreshes
+const VISIT_COOLDOWN_MS = 15 * 1000; // 15s cooldown per tab to prevent rapid F5 spam
 const ADMIN_KEY = (process.env.ADMIN_KEY || 'minhchau2026').trim();
 
 let totalVisits = 0;
@@ -97,6 +97,8 @@ async function sendNtfyAlert(title, message, tags = 'video_game,zap') {
     });
     if (!res.ok) {
       console.warn(`ntfy returned status ${res.status}`);
+    } else {
+      console.log(`[ntfy] notified topic=${NTFY_TOPIC} status=${res.status}`);
     }
   } catch (err) {
     console.warn('ntfy alert failed:', err.message);
