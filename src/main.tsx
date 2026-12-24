@@ -13,13 +13,13 @@ function Lobby() {
   return (
     <main id="lobby-screen" className="screen lobby-screen">
       <header className="hero-header">
-        <div className="hero-badge">⚡ PHIÊN BẢN 2 NGƯỜI CHƠI • 100 NHÂN VẬT POKÉMON RIÊNG BIỆT</div>
+        <div className="hero-badge">⚡ CHƠI ĐƠN • ONLINE 2 NGƯỜI • 100 NHÂN VẬT</div>
         <h1 className="hero-title">
           <span className="title-pika">PIKACHU</span>
-          <span className="title-sub">ĐỒNG ĐỘI VƯỢT ẢI</span>
+          <span className="title-sub">HÀNH TRÌNH VƯỢT ẢI</span>
         </h1>
         <p className="hero-desc">
-          Cùng nhau nối cặp các Pokémon huyền thoại qua 20 ải đấu và 4 cấp độ khó!
+          Tự phá kỷ lục hoặc rủ một người bạn cùng vượt 20 ải với 4 cấp độ khó.
         </p>
         <div className="hero-actions">
           <button id="open-pokedex-btn" type="button" className="btn btn-secondary">
@@ -32,21 +32,21 @@ function Lobby() {
       </header>
 
       <section className="lobby-panel">
-        <h2 className="section-title">0. Hình Thức Chơi</h2>
+        <h2 className="section-title">1. Hình Thức Chơi</h2>
         <div className="playtype-grid">
-          <button type="button" className="mode-card active" data-playtype="local">
-            <div className="mode-icon">🏠</div>
+          <button type="button" className="mode-card active" data-playtype="solo">
+            <div className="mode-icon">🎯</div>
             <div>
-              <div className="mode-name">Chơi Chung 1 Máy (Offline)</div>
+              <div className="mode-name">Chơi đơn</div>
               <div className="mode-desc">
-                Hai người ngồi cạnh nhau cùng chơi trên 1 màn hình (WASD vs Phím Mũi Tên / Chuột).
+                Tự nối các cặp trước khi hết giờ. Tích lũy sao và phá kỷ lục của bạn.
               </div>
             </div>
           </button>
           <button type="button" className="mode-card" data-playtype="online">
             <div className="mode-icon">🌐</div>
             <div>
-              <div className="mode-name">Chơi Online Xa Nhau (Qua Mạng)</div>
+              <div className="mode-name">Chơi cùng bạn qua mạng</div>
               <div className="mode-desc">
                 Tạo phòng lấy mã / link gửi cho bạn ở xa để cùng nhau phá đảo theo thời gian thực!
               </div>
@@ -105,31 +105,19 @@ function Lobby() {
 
       <section className="lobby-panel controls-guide">
         <div className="guide-box p1-box">
-          <div className="guide-title">⚡ Người Chơi 1 (Đội Vàng - Satoshi)</div>
-          <div className="keys-row">
-            <kbd>W</kbd>
-            <kbd>A</kbd>
-            <kbd>S</kbd>
-            <kbd>D</kbd> di chuyển •<kbd>Space</kbd> / <kbd>F</kbd> chọn ô
-          </div>
+          <div className="guide-title">Chạm hoặc dùng chuột</div>
+          <div className="keys-row">Chọn lần lượt hai ô giống nhau hoặc vuốt từ ô này sang ô kia.</div>
         </div>
         <div className="guide-box p2-box">
-          <div className="guide-title">💧 Người Chơi 2 (Đội Xanh - Đồng Đội)</div>
+          <div className="guide-title">Bàn phím</div>
           <div className="keys-row">
-            <kbd>↑</kbd>
-            <kbd>↓</kbd>
-            <kbd>←</kbd>
-            <kbd>→</kbd> di chuyển •<kbd>Enter</kbd> / <kbd>/</kbd> chọn ô
+            <kbd>WASD</kbd> hoặc <kbd>↑↓←→</kbd> di chuyển • <kbd>Space</kbd> hoặc <kbd>Enter</kbd> chọn ô
           </div>
-        </div>
-        <div className="guide-tip">
-          💡 Có thể vừa dùng <strong>2 bàn phím</strong> cùng lúc, vừa dùng <strong>Chuột / Chạm</strong>{' '}
-          (chọn chuột cho P1, P2 hoặc Luân phiên trong trận).
         </div>
       </section>
 
-      <section className="lobby-panel">
-        <h2 className="section-title">1. Chọn Chế Độ 2 Người Chơi</h2>
+      <section id="online-modes" className="lobby-panel hidden">
+        <h2 className="section-title">Cách chơi online</h2>
         <div className="mode-grid">
           <button type="button" className="mode-card active" data-mode="coop">
             <div className="mode-icon">🤝</div>
@@ -257,7 +245,7 @@ function GameScreen() {
           <div className="player-avatar">⚡</div>
           <div className="player-details">
             <div className="player-head">
-              <span className="player-label">P1 • Satoshi (WASD + Space)</span>
+              <span className="player-label">Điểm của bạn</span>
               <span id="p1-combo" className="combo-badge">
                 Sẵn sàng
               </span>
@@ -282,18 +270,6 @@ function GameScreen() {
           <div id="versus-standing" className="versus-standing hidden">
             Tỉ số: P1 (0) - (0) P2
           </div>
-          <div id="mouse-switch-bar" className="mouse-switch">
-            <span>🖱️ Chuột cho:</span>
-            <button type="button" className="mouse-pill active" data-mouse-target="p1">
-              P1
-            </button>
-            <button type="button" className="mouse-pill" data-mouse-target="p2">
-              P2
-            </button>
-            <button type="button" className="mouse-pill" data-mouse-target="alternate">
-              Luân phiên
-            </button>
-          </div>
           <div id="online-emote-bar" className="online-emote-bar hidden">
             <button type="button" className="emote-pill" data-emote="⚡ Tuyệt vời!">
               ⚡ Tuyệt!
@@ -314,7 +290,7 @@ function GameScreen() {
           <div className="player-avatar">💧</div>
           <div className="player-details">
             <div className="player-head">
-              <span className="player-label">P2 • Đồng Đội (↑↓←→ + Enter)</span>
+              <span className="player-label">P2 • Người chơi 2</span>
               <span id="p2-combo" className="combo-badge">
                 Sẵn sàng
               </span>
@@ -334,7 +310,7 @@ function GameScreen() {
 
       <div id="board-stage" className="board-stage">
         <div id="toast-banner" className="toast-banner"></div>
-        <div id="board-grid" className="board-grid" role="grid" aria-label="Bảng Pikachu 2 người chơi">
+        <div id="board-grid" className="board-grid" role="grid" aria-label="Bảng nối hình">
           <View name="board" />
         </div>
         <canvas id="lightning-canvas" className="lightning-canvas"></canvas>

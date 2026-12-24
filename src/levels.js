@@ -18,7 +18,7 @@
     gridBonusCols: 0,
     gridBonusRows: 0,
     typeOffset: -4,
-    description: 'Thời gian dư dả, ít loại Pokémon, nhiều gợi ý. Phù hợp làm quen cho 2 người.',
+    description: 'Thời gian dư dả, ít loại Pokémon, nhiều gợi ý. Phù hợp cho người mới chơi.',
   },
   normal: {
     id: 'normal',

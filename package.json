@@ -1,7 +1,7 @@
 {
   "name": "pikachu-2p-online",
   "version": "1.0.0",
-  "description": "Game nối hình 2 người chơi với 20 ải và 100 nhân vật",
+  "description": "Game nối hình chơi đơn và online với 20 ải và 100 nhân vật",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

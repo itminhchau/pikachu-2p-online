@@ -37,6 +37,14 @@ function loadSave() {
       ...parsed,
       unlocked: { ...DEFAULT_SAVE.unlocked, ...(parsed.unlocked || {}) },
     };
+    // Carry the old same-device retry into the single solo campaign.
+    for (const key of Object.keys(merged.retries)) {
+      const [difficulty, mode, level] = key.split(':');
+      if (mode === 'coop' || mode === 'versus') {
+        merged.retries[[difficulty, 'solo', level].join(':')] = true;
+        delete merged.retries[key];
+      }
+    }
     if (!parsed.artModeMigratedV2) {
       merged.artMode = 'official';
       merged.artModeMigratedV2 = true;
@@ -62,12 +70,10 @@ export class Pikachu2PGame {
     sound.sfxEnabled = this.save.sfxEnabled;
 
     // Campaign / lobby settings
-    this.playType = 'local'; // 'local' | 'online'
+    this.playType = 'solo'; // 'solo' | 'online'
     this.mode = 'coop'; // 'coop' | 'versus'
     this.difficulty = 'normal';
     this.currentLevel = 1;
-    this.mouseTarget = 'p1'; // 'p1' | 'p2' | 'alternate'
-    this.alternateTurn = 1;
 
     // Active match state
     this.status = 'menu'; // 'menu' | 'playing' | 'paused' | 'won' | 'lost'
@@ -88,7 +94,6 @@ export class Pikachu2PGame {
 
     this.players = {
       1: this.createPlayerState(1),
-      2: this.createPlayerState(2),
     };
 
     // Cached DOM elements
@@ -205,8 +210,6 @@ export class Pikachu2PGame {
       hudRoomBadge: $('hud-room-badge'),
       sfxBtn: $('sfx-btn'),
       bgmBtn: $('bgm-btn'),
-      mouseSwitchBar: $('mouse-switch-bar'),
-      mouseModeBtns: document.querySelectorAll('[data-mouse-target]'),
       onlineEmoteBar: $('online-emote-bar'),
       emoteBtns: document.querySelectorAll('[data-emote]'),
 
@@ -244,11 +247,11 @@ export class Pikachu2PGame {
   }
 
   bindEvents() {
-    // Play type selector (local vs online)
+    // Play type selector (solo vs online)
     this.dom.playTypeButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextType = btn.dataset.playtype;
-        if (nextType === 'local' && online.roomCode) {
+        if (nextType === 'solo' && online.roomCode) {
           online.send('leave_room').catch(() => {});
           // Stay connected to receive global lock changes while playing locally.
         }
@@ -386,15 +389,6 @@ export class Pikachu2PGame {
       this.updateAudioButtons();
     });
 
-    this.dom.mouseModeBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.mouseTarget = btn.dataset.mouseTarget;
-        this.dom.mouseModeBtns.forEach((b) =>
-          b.classList.toggle('active', b.dataset.mouseTarget === this.mouseTarget)
-        );
-      });
-    });
-
     this.dom.emoteBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!this.isOnlineActive()) return;
@@ -503,7 +497,7 @@ export class Pikachu2PGame {
       if (end === tile) return;
       suppressClick = true;
       if (!end || !grid.contains(tile) || !grid.contains(end)) return;
-      const player = this.players[this.isOnlineActive() ? online.myPlayerId : this.resolveMousePlayer()];
+      const player = this.players[this.isOnlineActive() ? online.myPlayerId : 1];
       const r = Number(tile.dataset.r), c = Number(tile.dataset.c);
       if (player.selected && (player.selected.r !== r || player.selected.c !== c)) return;
       if (!player.selected) this.selectCell(r, c);
@@ -653,6 +647,7 @@ export class Pikachu2PGame {
       }
 
       if (msg.type === 'room_left') {
+        if (this.playType === 'solo') return;
         this.status = 'menu';
         this.dom.pauseModal.classList.add('hidden');
         this.dom.resultModal.classList.add('hidden');
@@ -869,6 +864,7 @@ export class Pikachu2PGame {
     );
     const isOnlineTab = this.playType === 'online';
     this.dom.onlineRoomBox.classList.toggle('hidden', !isOnlineTab);
+    document.getElementById('online-modes').classList.toggle('hidden', !isOnlineTab);
     if (isOnlineTab) {
       const inRoom = !!online.roomCode;
       this.dom.onlineJoinControls.classList.toggle('hidden', inRoom);
@@ -910,6 +906,9 @@ export class Pikachu2PGame {
 
   renderLevelGrid() {
     const maxUnlocked = this.save.unlocked[this.difficulty] || 1;
+    if (this.playType === 'solo' && !this.save.unlockAll) {
+      this.currentLevel = Math.min(this.currentLevel, maxUnlocked);
+    }
     this.dom.unlockAllBtn.classList.toggle('hidden', this.isOnlineActive());
     this.dom.unlockAllBtn.textContent = this.save.unlockAll
       ? `🔓 Đang mở tự do ${LEVELS.length} màn`
@@ -940,7 +939,7 @@ export class Pikachu2PGame {
   }
 
   attemptKey() {
-    return [this.difficulty, this.mode, this.currentLevel].join(':');
+    return [this.difficulty, 'solo', this.currentLevel].join(':');
   }
 
   startLevel(levelNum, difficultyKey) {
@@ -963,10 +962,8 @@ export class Pikachu2PGame {
 
     this.players = {
       1: this.createPlayerState(1),
-      2: this.createPlayerState(2),
     };
     this.players[1].cursor = { r: 1, c: 1 };
-    this.players[2].cursor = { r: this.rows, c: this.cols };
 
     this.board = createBoard(this.rows, this.cols, this.config.uniqueTypes, CHARACTERS);
 
@@ -1055,7 +1052,10 @@ export class Pikachu2PGame {
     this.dom.hudShiftBadge.textContent = `Luật: ${this.config.shiftLabel}`;
     this.dom.hudDiffBadge.textContent = this.config.difficulty.name;
     this.dom.hudDiffBadge.style.background = this.config.difficulty.badgeColor;
-    this.dom.hudModeBadge.textContent =
+    const isOnline = this.isOnlineActive();
+    this.dom.gameScreen.classList.toggle('solo', !isOnline);
+    this.dom.gameScreen.querySelector('.p1-card .player-label').textContent = isOnline ? 'P1 • Người chơi 1' : 'Điểm của bạn';
+    this.dom.hudModeBadge.textContent = !isOnline ? '🎯 Chơi đơn' :
       this.mode === 'coop' ? '🤝 Co-op Vượt Ải' : '⚔️ 2P Đua Điểm';
 
     const remainingTiles = countRemainingTiles(this.board, this.rows, this.cols);
@@ -1071,19 +1071,21 @@ export class Pikachu2PGame {
       ? CHAR_MAP.get(this.board[p1.selected.r]?.[p1.selected.c])?.name || 'Đã chọn'
       : 'Chưa chọn';
 
-    this.dom.p2Score.textContent = p2.score.toLocaleString('vi-VN');
-    this.dom.p2Pairs.textContent = `${p2.pairs} cặp`;
-    this.dom.p2Combo.textContent = p2.combo > 1 ? `⚡ Combo x${p2.combo}` : 'Sẵn sàng';
-    this.dom.p2SelectedLabel.textContent = p2.selected
-      ? CHAR_MAP.get(this.board[p2.selected.r]?.[p2.selected.c])?.name || 'Đã chọn'
-      : 'Chưa chọn';
+    if (isOnline) {
+      this.dom.p2Score.textContent = p2.score.toLocaleString('vi-VN');
+      this.dom.p2Pairs.textContent = `${p2.pairs} cặp`;
+      this.dom.p2Combo.textContent = p2.combo > 1 ? `⚡ Combo x${p2.combo}` : 'Sẵn sàng';
+      this.dom.p2SelectedLabel.textContent = p2.selected
+        ? CHAR_MAP.get(this.board[p2.selected.r]?.[p2.selected.c])?.name || 'Đã chọn'
+        : 'Chưa chọn';
 
-    this.dom.teamScore.textContent = (p1.score + p2.score).toLocaleString('vi-VN');
-    if (this.mode === 'versus') {
-      this.dom.versusStanding.classList.remove('hidden');
-      this.dom.versusStanding.textContent = `Tỉ số màn: P1 (${this.versusWins.p1}) - (${this.versusWins.p2}) P2`;
-    } else {
-      this.dom.versusStanding.classList.add('hidden');
+      this.dom.teamScore.textContent = (p1.score + p2.score).toLocaleString('vi-VN');
+      if (this.mode === 'versus') {
+        this.dom.versusStanding.classList.remove('hidden');
+        this.dom.versusStanding.textContent = `Tỉ số màn: P1 (${this.versusWins.p1}) - (${this.versusWins.p2}) P2`;
+      } else {
+        this.dom.versusStanding.classList.add('hidden');
+      }
     }
 
     this.dom.hintCount.textContent = this.hintsLeft;
@@ -1091,13 +1093,11 @@ export class Pikachu2PGame {
     this.dom.shuffleCount.textContent = this.shufflesLeft;
     this.dom.shuffleBtn.disabled = this.shufflesLeft <= 0;
 
-    const isOnline = this.isOnlineActive();
     this.dom.restartFromPauseBtn.classList.toggle('hidden', this.isOnlineGuest());
     this.dom.hudRoomBadge.classList.toggle('hidden', !isOnline);
     if (isOnline) {
       this.dom.hudRoomBadge.textContent = `🌐 Phòng: ${online.roomCode} (Bạn là P${online.myPlayerId})`;
     }
-    this.dom.mouseSwitchBar.classList.toggle('hidden', isOnline);
     this.dom.onlineEmoteBar.classList.toggle('hidden', !isOnline);
 
     this.updateTimerUI();
@@ -1146,31 +1146,17 @@ export class Pikachu2PGame {
     ].filter(Boolean).join(' · ');
   }
 
-  resolveMousePlayer() {
-    if (this.mouseTarget === 'p1') return 1;
-    if (this.mouseTarget === 'p2') return 2;
-    // 'alternate' mode: if P1 has a selection pending, let P1 finish it; otherwise alternate
-    if (this.players[1].selected && !this.players[2].selected) return 1;
-    if (this.players[2].selected && !this.players[1].selected) return 2;
-    return this.alternateTurn;
-  }
-
   refreshTileHighlights() {
     if (!this.board.length) return;
     this.views.board(this.board, this.players, this.hintPair, this.selectCell);
   }
 
   selectCell = (r, c) => {
-          if (this.peerWaiting || this.status !== 'playing') return;
-          if (this.isOnlineActive()) {
-            const myId = online.myPlayerId;
-            this.players[myId].cursor = { r, c };
-            online.send('select_tile', { r, c });
-            return;
-          }
-          const targetPlayer = this.resolveMousePlayer();
-          this.players[targetPlayer].cursor = { r, c };
-          this.handleTileSelect(targetPlayer, r, c);
+    if (this.peerWaiting || this.status !== 'playing') return;
+    const playerId = this.isOnlineActive() ? online.myPlayerId : 1;
+    this.players[playerId].cursor = { r, c };
+    if (this.isOnlineActive()) online.send('select_tile', { r, c });
+    else this.handleTileSelect(1, r, c);
   };
 
   handleKeyDown(e) {
@@ -1189,86 +1175,31 @@ export class Pikachu2PGame {
     const key = e.key;
     const lower = key.toLowerCase();
 
-    if (this.isOnlineActive()) {
-      const myId = online.myPlayerId;
-      if (lower === 'w' || key === 'ArrowUp') {
-        e.preventDefault();
-        this.moveCursor(myId, -1, 0);
-      } else if (lower === 's' || key === 'ArrowDown') {
-        e.preventDefault();
-        this.moveCursor(myId, 1, 0);
-      } else if (lower === 'a' || key === 'ArrowLeft') {
-        e.preventDefault();
-        this.moveCursor(myId, 0, -1);
-      } else if (lower === 'd' || key === 'ArrowRight') {
-        e.preventDefault();
-        this.moveCursor(myId, 0, 1);
-      } else if (
-        key === ' ' ||
-        lower === 'f' ||
-        key === 'Enter' ||
-        key === '/' ||
-        e.code === 'Numpad0' ||
-        e.code === 'ShiftRight'
-      ) {
-        e.preventDefault();
-        const { r, c } = this.players[myId].cursor;
-        online.send('select_tile', { r, c });
-      } else if (lower === 'h') {
-        e.preventDefault();
-        this.useHint();
-      } else if (lower === 'r') {
-        e.preventDefault();
-        this.useManualShuffle();
-      }
-      return;
-    }
-
-    // Player 1: WASD + Space / F
-    if (lower === 'w') {
+    const myId = this.isOnlineActive() ? online.myPlayerId : 1;
+    if (lower === 'w' || key === 'ArrowUp') {
       e.preventDefault();
-      this.moveCursor(1, -1, 0);
-    } else if (lower === 's') {
+      this.moveCursor(myId, -1, 0);
+    } else if (lower === 's' || key === 'ArrowDown') {
       e.preventDefault();
-      this.moveCursor(1, 1, 0);
-    } else if (lower === 'a') {
+      this.moveCursor(myId, 1, 0);
+    } else if (lower === 'a' || key === 'ArrowLeft') {
       e.preventDefault();
-      this.moveCursor(1, 0, -1);
-    } else if (lower === 'd') {
+      this.moveCursor(myId, 0, -1);
+    } else if (lower === 'd' || key === 'ArrowRight') {
       e.preventDefault();
-      this.moveCursor(1, 0, 1);
-    } else if (key === ' ' || lower === 'f') {
-      e.preventDefault();
-      const { r, c } = this.players[1].cursor;
-      this.handleTileSelect(1, r, c);
-    }
-
-    // Player 2: Arrow keys + Enter / Slash / ShiftRight / Numpad0
-    else if (key === 'ArrowUp') {
-      e.preventDefault();
-      this.moveCursor(2, -1, 0);
-    } else if (key === 'ArrowDown') {
-      e.preventDefault();
-      this.moveCursor(2, 1, 0);
-    } else if (key === 'ArrowLeft') {
-      e.preventDefault();
-      this.moveCursor(2, 0, -1);
-    } else if (key === 'ArrowRight') {
-      e.preventDefault();
-      this.moveCursor(2, 0, 1);
+      this.moveCursor(myId, 0, 1);
     } else if (
+      key === ' ' ||
+      lower === 'f' ||
       key === 'Enter' ||
       key === '/' ||
       e.code === 'Numpad0' ||
       e.code === 'ShiftRight'
     ) {
       e.preventDefault();
-      const { r, c } = this.players[2].cursor;
-      this.handleTileSelect(2, r, c);
-    }
-
-    // Shortcuts for Hint (H) and Shuffle (R)
-    else if (lower === 'h') {
+      const { r, c } = this.players[myId].cursor;
+      this.selectCell(r, c);
+    } else if (lower === 'h') {
       e.preventDefault();
       this.useHint();
     } else if (lower === 'r') {
@@ -1355,11 +1286,6 @@ export class Pikachu2PGame {
     p.score += earned;
     p.selected = null;
 
-    // Toggle alternate turn for 1-mouse play
-    if (this.mouseTarget === 'alternate') {
-      this.alternateTurn = playerId === 1 ? 2 : 1;
-    }
-
     // Bonus time on combos or Easy mode
     if (this.difficulty === 'easy') {
       this.timeLeft = Math.min(this.totalTime, this.timeLeft + 1);
@@ -1377,17 +1303,6 @@ export class Pikachu2PGame {
     this.board[b.r][b.c] = null;
     this.clearHint();
 
-    // If the other player had selected one of the matched tiles, clear their selection
-    const otherId = playerId === 1 ? 2 : 1;
-    const other = this.players[otherId];
-    if (
-      other.selected &&
-      ((other.selected.r === a.r && other.selected.c === a.c) ||
-        (other.selected.r === b.r && other.selected.c === b.c))
-    ) {
-      other.selected = null;
-    }
-
     // Apply level shift mechanics
     const shiftMode = this.config.shift;
     if (shiftMode !== 'static') {
@@ -1399,10 +1314,6 @@ export class Pikachu2PGame {
         this.moveCount
       );
       this.lastShiftApplied = applied;
-      // Shifting moves tile coordinates, so clear other player's pending selection safely
-      if (other.selected) {
-        other.selected = null;
-      }
     }
     this.moveCount += 1;
 
@@ -1481,7 +1392,6 @@ export class Pikachu2PGame {
     }
     this.shufflesLeft -= 1;
     this.players[1].selected = null;
-    this.players[2].selected = null;
     this.clearHint();
     shuffleRemainingBoard(this.board, this.rows, this.cols);
     sound.playShuffle();
@@ -1492,24 +1402,19 @@ export class Pikachu2PGame {
 
   handleLevelClear() {
     this.stopTimer();
-    const p1 = this.players[1];
-    const p2 = this.players[2];
     const timeBonus = Math.round(this.timeLeft * 15 * this.config.difficulty.scoreMult);
     const ratio = this.timeLeft / this.totalTime;
     const stars = ratio >= 0.42 ? 3 : ratio >= 0.18 ? 2 : 1;
 
-    let winner = 'draw';
-    if (this.mode === 'versus') {
-      if (p1.score > p2.score) {
-        this.versusWins.p1 += 1;
-        winner = 'p1';
-      } else if (p2.score > p1.score) {
-        this.versusWins.p2 += 1;
-        winner = 'p2';
-      }
-    }
+    this.showLevelClearModal(stars, timeBonus);
+  }
 
-    this.showLevelClearModal(stars, timeBonus, winner);
+  scoreRows() {
+    return Object.values(this.players).map(player => {
+      const label = this.isOnlineActive() ? 'Điểm P' + player.id : 'Điểm của bạn';
+      return '<div class="stat-row"><span>' + label + '</span><strong>' +
+        player.score.toLocaleString('vi-VN') + ' (' + player.pairs + ' cặp, combo x' + player.maxCombo + ')</strong></div>';
+    }).join('');
   }
 
   showLevelClearModal(stars, timeBonus, winner) {
@@ -1519,7 +1424,7 @@ export class Pikachu2PGame {
 
     const p1 = this.players[1];
     const p2 = this.players[2];
-    const finalScore = p1.score + p2.score + timeBonus;
+    const finalScore = p1.score + (p2?.score || 0) + timeBonus;
 
     const key = `${this.difficulty}_${this.currentLevel}`;
     this.save.stars[key] = Math.max(this.save.stars[key] || 0, stars);
@@ -1533,7 +1438,7 @@ export class Pikachu2PGame {
     persistSave(this.save);
 
     let winnerBanner = '';
-    if (this.mode === 'versus') {
+    if (this.isOnlineActive() && this.mode === 'versus') {
       if (winner === 'p1') winnerBanner = '🏆 Người Chơi 1 (Đội Vàng) thắng màn này!';
       else if (winner === 'p2') winnerBanner = '🏆 Người Chơi 2 (Đội Xanh) thắng màn này!';
       else winnerBanner = '🤝 Hai người chơi hòa điểm xuất sắc!';
@@ -1552,8 +1457,7 @@ export class Pikachu2PGame {
       .join('');
 
     this.dom.resultStats.innerHTML = `
-      <div class="stat-row"><span>Điểm P1 (Vàng):</span><strong>${p1.score.toLocaleString('vi-VN')} (${p1.pairs} cặp, max x${p1.maxCombo})</strong></div>
-      <div class="stat-row"><span>Điểm P2 (Xanh):</span><strong>${p2.score.toLocaleString('vi-VN')} (${p2.pairs} cặp, max x${p2.maxCombo})</strong></div>
+      ${this.scoreRows()}
       <div class="stat-row"><span>Thưởng thời gian (${this.timeLeft}s):</span><strong>+${timeBonus.toLocaleString('vi-VN')}</strong></div>
       <div class="stat-row total"><span>Tổng điểm màn:</span><strong>${finalScore.toLocaleString('vi-VN')}</strong></div>
     `;
@@ -1597,9 +1501,8 @@ export class Pikachu2PGame {
     this.dom.resultStars.innerHTML =
       '<span class="res-star">★</span><span class="res-star">★</span><span class="res-star">★</span>';
     this.dom.resultStats.innerHTML = `
-      <div class="stat-row"><span>Điểm P1 (Vàng):</span><strong>${p1.score.toLocaleString('vi-VN')} (${p1.pairs} cặp)</strong></div>
-      <div class="stat-row"><span>Điểm P2 (Xanh):</span><strong>${p2.score.toLocaleString('vi-VN')} (${p2.pairs} cặp)</strong></div>
-      <div class="stat-row total"><span>Tổng điểm đội:</span><strong>${(p1.score + p2.score).toLocaleString('vi-VN')}</strong></div>
+      ${this.scoreRows()}
+      ${p2 ? `<div class="stat-row total"><span>Tổng điểm đội:</span><strong>${(p1.score + p2.score).toLocaleString("vi-VN")}</strong></div>` : ""}
     `;
 
     this.dom.resultNextBtn.classList.add('hidden');

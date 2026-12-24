@@ -819,29 +819,16 @@ kbd {
   font-weight: 700;
   color: #38bdf8;
 }
-.mouse-switch {
+.game-screen.solo .players-hud { grid-template-columns: 1fr; }
+.game-screen.solo .p2-card,
+.game-screen.solo .team-center-card { display: none; }
+.game-screen.solo.compact .player-stats::before { content: 'Điểm'; }
+.game-screen.solo:not(.compact) .player-details {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.74rem;
-  color: var(--text-muted);
-  margin-top: 2px;
+  gap: 18px;
 }
-.mouse-pill {
-  border: 1px solid var(--border-subtle);
-  background: rgba(30, 41, 59, 0.9);
-  color: #cbd5e1;
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.mouse-pill.active {
-  background: #facc15;
-  color: #111827;
-  border-color: #facc15;
-}
+.game-screen.solo:not(.compact) .player-stats { margin: 0; }
 
 /* ================= BOARD STAGE ================= */
 .board-stage {

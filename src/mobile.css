@@ -93,7 +93,6 @@ body:has(.compact:not(.hidden)) {
 .compact .team-label,
 .compact .team-score-num,
 .compact .versus-standing,
-.compact .mouse-switch > span,
 .compact #hud-room-badge {
   display: none;
 }
@@ -154,13 +153,12 @@ body:has(.compact:not(.hidden)) {
   gap: 2px;
   min-width: 0;
 }
-.compact .mouse-switch,
 .compact .online-emote-bar {
   margin: 0;
   gap: 3px;
   flex-wrap: nowrap;
 }
-.compact :is(.mouse-pill, .emote-pill) {
+.compact .emote-pill {
   font-size: 11px;
   padding: 3px 6px;
   min-height: 30px;
@@ -190,9 +188,6 @@ body:has(.compact:not(.hidden)) {
   max-height: 38px;
   overflow: hidden;
   border-radius: 10px;
-}
-.compact .mouse-pill {
-  min-width: 44px;
 }
 .compact .tile-btn {
   -webkit-touch-callout: none;
@@ -287,12 +282,11 @@ body:has(.compact:not(.hidden)) {
   .compact .team-center-card {
     order: 3;
   }
-  .compact .mouse-switch,
   .compact .online-emote-bar {
     flex-direction: column;
     width: 100%;
   }
-  .compact :is(.mouse-pill, .emote-pill) {
+  .compact .emote-pill {
     width: 100%;
     padding: 1px;
     min-height: 27px;
@@ -315,7 +309,7 @@ body:has(.compact:not(.hidden)) {
   .compact .player-card {
     padding: 1px;
   }
-  .compact :is(.mouse-pill, .emote-pill) {
+  .compact .emote-pill {
     min-height: 22px;
   }
 }

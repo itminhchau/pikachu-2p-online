@@ -121,6 +121,7 @@ async function run() {
     }
     for (const target of [3, 1]) {
       await mobile.evaluate(() => window.expire());
+      assert.ok(!(await mobile.innerText('#result-modal')).includes('P2'));
       await mobile.click('#result-retry-btn');
       assert.equal(await mobile.innerText('#mobile-level'), 'Ải ' + target);
     }
@@ -129,6 +130,8 @@ async function run() {
     await a.waitForSelector('.level-card');
     assert.equal(await a.locator('.level-card').count(), 20);
     assert.equal(await a.locator('.pokedex-card').count(), 100);
+    assert.equal(await a.locator('[data-playtype=solo].active').count(), 1);
+    assert.equal(await a.locator('[data-mode]:visible').count(), 0);
     await a.locator('.diff-card').first().click();
     await a.click('#start-game-btn');
     await a.waitForSelector('.tile-btn');
@@ -144,12 +147,38 @@ async function run() {
       for (const [r, c] of coords) await p.click('[data-r="' + r + '"][data-c="' + c + '"]');
       await p.waitForFunction((n) => document.querySelectorAll('.tile-btn').length === n, count - 2);
     }
+    assert.equal(await a.locator('.player-card:visible').count(), 1);
+    assert.equal(await a.locator('.p2-cursor, .cursor-tag:visible').count(), 0);
+    await a.keyboard.press('ArrowRight');
+    await a.keyboard.press('Enter');
+    await a.waitForSelector('.p1-selected[data-c="2"]');
+    await a.keyboard.press('Space');
+    await a.keyboard.press('a');
+    await a.waitForSelector('.p1-cursor[data-c="1"]');
+    await a.click('#shuffle-btn');
     await match(a);
+    await a.evaluate(() => {
+      const cells = [...document.querySelectorAll('.board-cell')];
+      const rows = Math.max(...cells.map(el => +el.dataset.r)) - 1;
+      const cols = Math.max(...cells.map(el => +el.dataset.c)) - 1;
+      for (let i = 0; i < rows * cols / 2; i++) {
+        const board = Array.from({ length: rows + 2 }, () => Array(cols + 2).fill(null));
+        for (const el of cells) board[el.dataset.r][el.dataset.c] = el.title || null;
+        const pair = window.PikachuApp.findValidPair(board, rows, cols);
+        if (!pair) break;
+        for (const { r, c } of [pair.a, pair.b]) cells[r * (cols + 2) + c].click();
+      }
+    });
+    await a.waitForSelector('#result-next-btn');
+    assert.ok((await a.innerText('#result-modal')).includes('Điểm của bạn'));
+    assert.ok(!(await a.innerText('#result-modal')).includes('P2'));
+    await a.click('#result-next-btn');
     await a.click('#pause-btn');
     await a.click('#quit-pause-btn');
-    console.log('Local match passed');
+    console.log('Solo keyboard, shuffle, scoring and level progression passed');
     const b = await open('', 390);
     for (const p of [a, b]) await p.click('[data-playtype=online]');
+    assert.equal(await a.locator('[data-mode]:visible').count(), 2);
     await a.click('#create-room-btn');
     await a.waitForSelector('#room-code-text');
     await b.fill('#join-code-input', await a.innerText('#room-code-text'));
@@ -158,6 +187,7 @@ async function run() {
     await a.locator('.level-card').nth(2).click();
     await a.click('#start-game-btn');
     await b.waitForSelector('.tile-btn');
+    assert.equal(await a.locator('.player-card:visible').count(), 2);
     await match(a);
     const board = (p) => p.locator('.board-cell').evaluateAll((cells) => cells.map((el) => el.title));
     assert.deepEqual(await board(a), await board(b));

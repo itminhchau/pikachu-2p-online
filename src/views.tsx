@@ -119,8 +119,9 @@ const Tile = memo(function Tile({
   c,
   id,
   classes,
+  multiplayer,
   select,
-}: Point & { id: string | null; classes: string; select: Select }) {
+}: Point & { id: string | null; classes: string; multiplayer: boolean; select: Select }) {
   const char = id && characters.get(id);
   return (
     <div
@@ -135,8 +136,12 @@ const Tile = memo(function Tile({
           <div className="tile-inner">
             <Art char={char} />
           </div>
-          <span className="cursor-tag p1-tag">P1</span>
-          <span className="cursor-tag p2-tag">P2</span>
+          {multiplayer && (
+            <>
+              <span className="cursor-tag p1-tag">P1</span>
+              <span className="cursor-tag p2-tag">P2</span>
+            </>
+          )}
         </>
       )}
     </div>
@@ -176,6 +181,7 @@ export const views = {
     hint: { a: Point; b: Point } | null,
     select: Select,
   ) {
+    const playerIds = Object.keys(players).map(Number);
     publish(
       'board',
       board.flatMap((row, r) =>
@@ -184,13 +190,13 @@ export const views = {
           const border = !r || !c || r === board.length - 1 || c === row.length - 1;
           let classes = 'board-cell ' + (border ? 'border-cell' : id ? 'tile-btn' : 'empty-cell');
           if (!border) {
-            for (const n of [1, 2]) {
+            for (const n of playerIds) {
               if (at(players[n].cursor)) classes += ' p' + n + '-cursor';
               if (at(players[n].selected)) classes += ' p' + n + '-selected';
             }
             if (at(hint?.a) || at(hint?.b)) classes += ' hint-glow';
           }
-          return <Tile key={r + '-' + c} r={r} c={c} id={id} classes={classes} select={select} />;
+          return <Tile key={r + '-' + c} r={r} c={c} id={id} classes={classes} multiplayer={playerIds.length > 1} select={select} />;
         }),
       ),
     );
