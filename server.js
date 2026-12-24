@@ -35,6 +35,7 @@ let totalVisits = 0;
 const recentVisitIps = new Map();
 const { connectDatabase, loadState, saveLock, addVisits } = require('./game-state');
 let db;
+let stateReady = false;
 let gameLocked = true;
 let lockMessage;
 let savingLock = false;
@@ -476,6 +477,10 @@ function handleSelectTile(room, playerId, r, c) {
 
 // HTTP Server for static files + /health + /admin
 const server = http.createServer(async (req, res) => {
+  if (!stateReady) {
+    res.setHeader('Retry-After', '10');
+    return sendApiJson(res, 503, { ok: false, message: 'Đang tải trạng thái trò chơi.' });
+  }
   const reqPath = (req.url || '/').split('?')[0];
 
   if (reqPath === '/health') {
@@ -631,7 +636,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 // WebSocket Server
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, verifyClient: () => stateReady });
 
 function broadcastPresence() {
   const payload = JSON.stringify({
@@ -984,7 +989,9 @@ async function start() {
     clearInterval(heartbeat);
     return;
   }
-  // Do not accept HTTP or WebSocket clients until the saved lock is known.
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Listening on port ${PORT}, waiting for game state`);
+  });
   for (;;) {
     try {
       const state = await loadState(db);
@@ -997,9 +1004,7 @@ async function start() {
       await new Promise(resolve => setTimeout(resolve, 10000));
     }
   }
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log('Game state storage:', db ? 'PostgreSQL' : 'local memory');
-    console.log(`Pikachu 2P Online server running on http://localhost:${PORT}`);
-  });
+  stateReady = true;
+  console.log('Game state storage:', db ? 'PostgreSQL' : 'local memory');
 }
 void start();

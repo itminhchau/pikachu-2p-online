@@ -1,4 +1,7 @@
 const { Pool } = require('pg');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { rootCertificates } = require('node:tls');
 
 const defaultMessage = '🔒 Trò chơi hiện đang tạm khóa bởi quản trị viên. Vui lòng quay lại sau!';
 
@@ -10,9 +13,16 @@ function connectDatabase() {
   }
   const url = new URL(connectionString);
   if (!['postgres:', 'postgresql:'].includes(url.protocol)) throw new Error('Invalid database protocol');
+  // pg's URL parser can replace the entire ssl object, including the trusted CA.
+  for (const key of ['ssl', 'sslmode', 'sslrootcert', 'sslcert', 'sslkey']) url.searchParams.delete(key);
+  const ssl = { rejectUnauthorized: true };
+  if (/\.(supabase\.co|supabase\.com)$/i.test(url.hostname)) {
+    // https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt
+    ssl.ca = [...rootCertificates, readFileSync(join(__dirname, 'supabase-ca.crt'), 'utf8')];
+  }
   const pool = new Pool({
-    connectionString,
-    ssl: { rejectUnauthorized: true },
+    connectionString: url.toString(),
+    ssl,
     max: 1,
     connectionTimeoutMillis: 8000,
     query_timeout: 12000,

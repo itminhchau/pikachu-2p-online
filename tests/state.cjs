@@ -2,7 +2,23 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
-const { loadState, saveLock, addVisits } = require('../game-state');
+const { connectDatabase, loadState, saveLock, addVisits } = require('../game-state');
+
+test('pooler keeps certificate validation and Supabase CA even with URL SSL options', async (t) => {
+  const previous = process.env.DATABASE_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  });
+  process.env.DATABASE_URL = 'postgres://test@aws-0-ap-southeast-1.pooler.supabase.com/postgres?sslmode=require';
+  const pool = connectDatabase();
+  const client = new pool.Client(pool.options);
+  assert.equal(client.ssl.rejectUnauthorized, true);
+  const ca = new (require('node:crypto').X509Certificate)(client.ssl.ca.at(-1));
+  assert.match(ca.subject, /Supabase Root 2021 CA/);
+  assert.ok(ca.ca && ca.verify(ca.publicKey));
+  await pool.end();
+});
 
 test('restore lock, message and visits after PostgreSQL restart', async () => {
   let pg = new PGlite();
