@@ -249,7 +249,7 @@ export class Pikachu2PGame {
         const nextType = btn.dataset.playtype;
         if (nextType === 'local' && online.roomCode) {
           online.send('leave_room').catch(() => {});
-          online.disconnect();
+          // Stay connected to receive global lock changes while playing locally.
         }
         this.playType = nextType;
         this.renderLobby();
@@ -464,7 +464,28 @@ export class Pikachu2PGame {
   }
 
   bindOnlineEvents() {
+    const showLock = (locked, title, message) => {
+      const overlay = this.dom.lockOverlay;
+      overlay.classList.toggle('hidden', !locked);
+      for (const child of overlay.parentElement.children) {
+        if (child !== overlay) child.inert = locked;
+      }
+      if (locked) {
+        overlay.querySelector('h2').textContent = title;
+        this.dom.lockOverlayMsg.textContent = message;
+        this.stopTimer();
+      } else if (this.status === 'playing' && !this.isOnlineActive()) {
+        this.startTimer();
+      }
+    };
+    const waiting = () => showLock(true, 'Đang kết nối máy chủ', 'Đang kiểm tra trạng thái trò chơi…');
+    waiting();
     online.onStatus((state, message) => {
+      if (state === 'disconnected') {
+        waiting();
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = setTimeout(() => online.connect().catch(() => {}), 3000);
+      }
       if (message) {
         this.setOnlineBanner(
           message,
@@ -483,17 +504,7 @@ export class Pikachu2PGame {
 
     online.onMessage((msg) => {
       if (msg.type === 'lock_state') {
-        if (this.dom.lockOverlay) {
-          this.dom.lockOverlay.classList.toggle('hidden', !msg.locked);
-          if (msg.message && this.dom.lockOverlayMsg) {
-            this.dom.lockOverlayMsg.textContent = msg.message;
-          }
-        }
-        if (msg.locked) {
-          this.stopTimer();
-        } else if (this.status === 'playing' && !this.isOnlineActive()) {
-          this.startTimer();
-        }
+        showLock(msg.locked, 'Trò Chơi Đang Tạm Khóa', msg.message);
         return;
       }
 

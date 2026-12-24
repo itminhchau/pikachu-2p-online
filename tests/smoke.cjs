@@ -6,6 +6,9 @@ const url = 'http://127.0.0.1:' + port;
 const server = spawn(process.execPath, ['server.js'], {
   env: {
     ...process.env,
+    DATABASE_URL: '',
+    RENDER: '',
+    DISCORD_WEBHOOK_URL: '',
     PORT: String(port),
     NTFY_TOPIC: '',
     TELEGRAM_BOT_TOKEN: '',
@@ -70,6 +73,18 @@ async function run() {
     await admin.fill('#admin-key-input', 'local-smoke');
     await admin.click('#login-btn');
     await admin.waitForSelector('.room-item');
+    await admin.fill('#lock-msg-input', 'Bảo trì');
+    await admin.click('#toggle-lock-btn');
+    await a.waitForSelector('#lock-overlay');
+    await b.waitForSelector('#lock-overlay');
+    assert.equal(await a.innerText('#lock-overlay-msg'), 'Bảo trì');
+    await b.reload();
+    await b.getByText('Bảo trì', { exact: true }).waitFor();
+    await admin.waitForSelector('.status-locked');
+    await admin.click('#toggle-lock-btn');
+    await a.waitForSelector('#lock-overlay', { state: 'hidden' });
+    await b.waitForSelector('#lock-overlay', { state: 'hidden' });
+    await match(a);
     await admin.click('#logout-btn');
     await admin.waitForSelector('#login-panel');
     assert.deepEqual(errors, []);

@@ -389,12 +389,12 @@ function App() {
         </div>
       </div>
 
-      <div id="lock-overlay" className="modal lock-overlay hidden" role="dialog" aria-modal="true">
+      <div id="lock-overlay" className="modal lock-overlay" role="dialog" aria-modal="true">
         <div className="modal-card modal-narrow">
           <div style={{ fontSize: '3rem', marginBottom: 8 }}>🔒</div>
-          <h2>Trò Chơi Đang Tạm Khóa</h2>
+          <h2>Đang kết nối máy chủ</h2>
           <p id="lock-overlay-msg" className="modal-sub">
-            Trò chơi hiện đang tạm khóa bởi quản trị viên. Vui lòng quay lại sau!
+            Đang kiểm tra trạng thái trò chơi…
           </p>
         </div>
       </div>

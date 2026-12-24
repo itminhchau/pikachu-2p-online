@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 
 type Room = { code: string; players: number; level: number; difficulty: string; status: string };
 type Dashboard = {
+  persistent: boolean;
+  pendingVisits: number;
   gameLocked: boolean;
   onlineCount: number;
   totalVisits: number;
@@ -46,7 +48,6 @@ function Admin() {
         if (!active) return;
         sessionStorage.setItem(storage, key);
         setState(data);
-        setError('');
         if (message.current && document.activeElement !== message.current)
           message.current.value = data.lockMessage || '';
         timer = window.setTimeout(poll, 3000);
@@ -64,6 +65,7 @@ function Admin() {
     };
   }, [key, revision]);
   async function action(path: string, body: object) {
+    setError('');
     try {
       await api(key, path, body);
       refresh((v) => v + 1);
@@ -111,6 +113,7 @@ function Admin() {
           className="panel"
           onSubmit={(e) => {
             e.preventDefault();
+            setError('');
             setKey(String(new FormData(e.currentTarget).get('key')).trim());
             refresh((v) => v + 1);
           }}
@@ -158,6 +161,8 @@ function Admin() {
           </div>
           <div className="panel">
             <label htmlFor="lock-msg-input">Lời nhắn hiển thị cho người chơi khi khóa game</label>
+            <p>{state.persistent ? 'Lưu trạng thái trên PostgreSQL' : 'Chỉ lưu tạm trong bộ nhớ máy chủ'}</p>
+            {state.pendingVisits > 0 && <p>Đang đồng bộ {state.pendingVisits} lượt truy cập</p>}
             <input
               ref={message}
               id="lock-msg-input"

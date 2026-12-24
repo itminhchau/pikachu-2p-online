@@ -33,8 +33,26 @@ const ADMIN_KEY = (process.env.ADMIN_KEY || 'minhchau2026').trim();
 
 let totalVisits = 0;
 const recentVisitIps = new Map();
-let gameLocked = false;
-let lockMessage = '🔒 Trò chơi hiện đang tạm khóa bởi quản trị viên. Vui lòng quay lại sau!';
+const { connectDatabase, loadState, saveLock, addVisits } = require('./game-state');
+let db;
+let gameLocked = true;
+let lockMessage;
+let savingLock = false;
+let pendingVisits = 0;
+let visitBatch;
+
+async function flushVisits() {
+  visitBatch ??= { count: pendingVisits, id: crypto.randomUUID() };
+  try {
+    await addVisits(db, visitBatch.count, visitBatch.id);
+    pendingVisits -= visitBatch.count;
+    visitBatch = null;
+    if (pendingVisits) void flushVisits();
+  } catch {
+    console.warn('Visit update failed, retrying in 10 seconds');
+    setTimeout(flushVisits, 10000);
+  }
+}
 let lastNtfyInfo = { status: null, error: null, at: null };
 
 function isValidAdminKey(provided) {
@@ -232,7 +250,7 @@ function stopRoomTimer(room) {
 function startRoomTimer(room) {
   stopRoomTimer(room);
   room.timer = setInterval(() => {
-    if (room.status !== 'playing') return;
+    if (gameLocked || room.status !== 'playing') return;
     room.timeLeft = Math.max(0, room.timeLeft - 1);
     broadcast(room, { type: 'timer_sync', timeLeft: room.timeLeft });
     if (room.timeLeft <= 0) {
@@ -509,6 +527,8 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         gameLocked,
         lockMessage,
+        persistent: Boolean(db),
+        pendingVisits,
         onlineCount: wss.clients.size,
         totalVisits,
         rooms: roomList,
@@ -519,16 +539,21 @@ const server = http.createServer(async (req, res) => {
     if (reqPath === '/api/admin/lock' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        gameLocked = !!body.locked;
-        if (typeof body.message === 'string' && body.message.trim()) {
-          lockMessage = body.message.trim().slice(0, 200);
+        if (typeof body?.locked !== 'boolean') {
+          return sendApiJson(res, 400, { error: 'Trạng thái khóa không hợp lệ.' });
         }
-        if (gameLocked) {
-          for (const room of rooms.values()) {
-            stopRoomTimer(room);
-            if (room.status === 'playing') room.status = 'paused';
-          }
+        if (savingLock) return sendApiJson(res, 409, { error: 'Đang lưu. Vui lòng thử lại.' });
+        const message = (typeof body.message === 'string' && body.message.trim().slice(0, 200)) || lockMessage;
+        savingLock = true;
+        try {
+          await saveLock(db, body.locked, message);
+        } catch {
+          return sendApiJson(res, 503, { error: 'Chưa xác nhận được thay đổi trên database. Vui lòng thử lại.' });
+        } finally {
+          savingLock = false;
         }
+        gameLocked = body.locked;
+        lockMessage = message;
         broadcastLockState();
         broadcastPresence();
         sendApiJson(res, 200, { ok: true, gameLocked, lockMessage });
@@ -641,6 +666,10 @@ wss.on('connection', (ws, req) => {
   const lastSeen = recentVisitIps.get(visitorKey) || 0;
   if (now - lastSeen >= VISIT_COOLDOWN_MS) {
     totalVisits += 1;
+    if (db) {
+      pendingVisits += 1;
+      if (!visitBatch) void flushVisits();
+    }
     recentVisitIps.set(visitorKey, now);
     if (recentVisitIps.size > 500) {
       for (const [k, ts] of recentVisitIps.entries()) {
@@ -676,12 +705,7 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
-    if (
-      gameLocked &&
-      ['create_room', 'join_room', 'start_level', 'select_tile', 'use_hint', 'use_shuffle'].includes(
-        msg.type
-      )
-    ) {
+    if (gameLocked && msg.type !== 'leave_room') {
       sendJSON(ws, {
         type: 'lock_state',
         locked: true,
@@ -951,6 +975,31 @@ const heartbeat = setInterval(() => {
 
 wss.on('close', () => clearInterval(heartbeat));
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Pikachu 2P Online server running on http://localhost:${PORT}`);
-});
+async function start() {
+  try {
+    db = connectDatabase();
+  } catch {
+    console.error('Check DATABASE_URL configuration.');
+    process.exitCode = 1;
+    clearInterval(heartbeat);
+    return;
+  }
+  // Do not accept HTTP or WebSocket clients until the saved lock is known.
+  for (;;) {
+    try {
+      const state = await loadState(db);
+      gameLocked = state.locked;
+      lockMessage = state.message;
+      totalVisits = state.visits;
+      break;
+    } catch (error) {
+      console.error('Cannot load game state. Retrying in 10 seconds.', error.code || 'DB_ERROR');
+      await new Promise(resolve => setTimeout(resolve, 10000));
+    }
+  }
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log('Game state storage:', db ? 'PostgreSQL' : 'local memory');
+    console.log(`Pikachu 2P Online server running on http://localhost:${PORT}`);
+  });
+}
+void start();
