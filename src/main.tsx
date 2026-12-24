@@ -1,3 +1,4 @@
+import './mobile.css';
 import './characters.js';
 import './levels.js';
 import './engine.js';
@@ -171,6 +172,7 @@ function Lobby() {
       </section>
 
       <footer className="lobby-footer">
+        <p className="retry-note">Mỗi ải có 2 lượt. Hết giờ lần thứ hai sẽ về ải 1.</p>
         <button id="start-game-btn" type="button" className="btn btn-primary btn-xl">
           ⚡ Bắt Đầu Chơi
         </button>
@@ -185,6 +187,20 @@ function GameScreen() {
         <div className="topbar-left">
           <button id="back-lobby-btn" type="button" className="btn btn-ghost btn-sm">
             ← Trang Chủ
+          </button>
+          <strong id="mobile-level" />
+          <span id="attempt" />
+          <button
+            id="focus-btn"
+            type="button"
+            aria-pressed="false"
+            title="Tập trung"
+            aria-label="Tập trung"
+          >
+            ◎
+          </button>
+          <button id="full-btn" type="button" title="Toàn màn hình" aria-label="Toàn màn hình">
+            ⛶
           </button>
           <div className="level-info-pill">
             <strong id="hud-level-title">Ải 1/20</strong>
@@ -354,7 +370,7 @@ function App() {
       <div id="pause-modal" className="modal hidden" role="dialog" aria-modal="true">
         <div className="modal-card modal-narrow">
           <h2>⏸ Trò Chơi Đang Tạm Dừng</h2>
-          <p className="modal-sub">Hai bạn có thể nghỉ tay một chút rồi chiến tiếp!</p>
+          <p className="modal-sub" id="pause-info" />
           <div className="modal-actions-col">
             <button id="resume-btn" type="button" className="btn btn-primary">
               ▶ Tiếp Tục
@@ -389,6 +405,15 @@ function App() {
         </div>
       </div>
 
+      <div id="peer-wait" className="modal hidden" role="status">
+        <div className="modal-card modal-narrow">
+          <h2>Đang chờ bạn chơi kết nối lại</h2>
+          <p className="modal-sub">Đồng hồ tạm dừng. Giữ chỗ tối đa 60 giây.</p>
+          <button id="stop-wait" className="btn btn-secondary">
+            Rời phòng
+          </button>
+        </div>
+      </div>
       <div id="lock-overlay" className="modal lock-overlay" role="dialog" aria-modal="true">
         <div className="modal-card modal-narrow">
           <div style={{ fontSize: '3rem', marginBottom: 8 }}>🔒</div>

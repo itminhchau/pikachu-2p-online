@@ -4,13 +4,15 @@ const assert = require('node:assert/strict');
 const port = 31874;
 const url = 'http://127.0.0.1:' + port;
 const alerts = [];
-const webhook = require('node:http').createServer(async (req, res) => {
-  let body = '';
-  for await (const chunk of req) body += chunk;
-  alerts.push(JSON.parse(body));
-  res.writeHead(204).end();
-}).listen(port + 1, '127.0.0.1');
-const server = spawn(process.execPath, ['server.js'], {
+const webhook = require('node:http')
+  .createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    alerts.push(JSON.parse(body));
+    res.writeHead(204).end();
+  })
+  .listen(port + 1, '127.0.0.1');
+const server = spawn(process.execPath, ['tests/room-clock.cjs'], {
   env: {
     ...process.env,
     DATABASE_URL: '',
@@ -22,7 +24,7 @@ const server = spawn(process.execPath, ['server.js'], {
     TELEGRAM_BOT_TOKEN: '',
     ADMIN_KEY: 'local-smoke',
   },
-  stdio: 'inherit',
+  stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
 });
 async function run() {
   const browser = await chromium.launch(
@@ -41,6 +43,90 @@ async function run() {
       await p.goto(url + path);
       return p;
     }
+    const mobile = await open('', 390);
+    await mobile.waitForSelector('#lock-overlay', { state: 'hidden' });
+    await mobile.evaluate(() => {
+      const interval = window.setInterval;
+      window.setInterval = (fn, ms, ...args) => {
+        if (ms === 1000)
+          window.expire = () => {
+            for (let i = 0; i < 1000; i++) fn();
+          };
+        return interval(fn, ms, ...args);
+      };
+    });
+    await mobile.click('#unlock-all-btn');
+    for (const level of [1, 20, 3]) {
+      await mobile
+        .locator('.level-card')
+        .nth(level - 1)
+        .click();
+      await mobile.click('#start-game-btn');
+      for (const [width, height] of [
+        [390, 844],
+        [844, 390],
+        [320, 568],
+        [568, 320],
+      ]) {
+        await mobile.setViewportSize({ width, height });
+        await mobile.waitForTimeout(150);
+        const dims = await mobile.evaluate(() => {
+          const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+          const stage = box('#board-stage'),
+            grid = box('#board-grid');
+          return {
+            size: box('.tile-btn').width,
+            fits:
+              grid.left >= stage.left &&
+              grid.right <= stage.right &&
+              grid.top >= stage.top &&
+              grid.bottom <= stage.bottom &&
+              stage.bottom <= innerHeight &&
+              box('#pause-btn').right <= innerWidth,
+          };
+        });
+        console.log(level, width, dims);
+        assert.ok(dims.fits);
+      }
+      if (level === 1) {
+        await mobile.click('#hint-btn');
+        const n = await mobile.locator('.tile-btn').count();
+        const points = await mobile.locator('.hint-glow').evaluateAll((nodes) =>
+          nodes.map((el) => {
+            const rect = el.getBoundingClientRect();
+            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          }),
+        );
+        const cdp = await mobile.context().newCDPSession(mobile);
+        const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+        await touch('touchStart', [points[0]]);
+        await touch('touchMove', [points[1]]);
+        await touch('touchEnd', []);
+        await mobile.waitForFunction(
+          (count) => document.querySelectorAll('.tile-btn').length === count - 2,
+          n,
+        );
+      }
+      await mobile.click('#focus-btn');
+      await mobile.waitForSelector('#game-screen.focus');
+      await mobile.click('#focus-btn');
+      if (level === 1) {
+        await mobile.click('#full-btn');
+        await mobile.waitForFunction(() => !!document.fullscreenElement);
+        await mobile.click('#full-btn');
+        await mobile.waitForFunction(() => !document.fullscreenElement);
+      }
+      if (level !== 3) {
+        await mobile.click('#pause-btn');
+        await mobile.click('#quit-pause-btn');
+      }
+    }
+    for (const target of [3, 1]) {
+      await mobile.evaluate(() => window.expire());
+      await mobile.click('#result-retry-btn');
+      assert.equal(await mobile.innerText('#mobile-level'), 'Ải ' + target);
+    }
+    await mobile.close();
     const a = await open();
     await a.waitForSelector('.level-card');
     assert.equal(await a.locator('.level-card').count(), 20);
@@ -71,12 +157,28 @@ async function run() {
     await b.fill('#join-code-input', await a.innerText('#room-code-text'));
     await b.click('#join-room-btn');
     await b.waitForSelector('#room-code-text');
+    await a.locator('.level-card').nth(2).click();
     await a.click('#start-game-btn');
     await b.waitForSelector('.tile-btn');
     await match(a);
     const board = (p) => p.locator('.board-cell').evaluateAll((cells) => cells.map((el) => el.title));
     assert.deepEqual(await board(a), await board(b));
-    console.log('Online match passed');
+    const before = await board(a);
+    await a.click('#pause-btn');
+    await b.waitForSelector('#pause-modal');
+    await a.reload();
+    await a.waitForSelector('#pause-modal');
+    assert.deepEqual(await board(a), before);
+    await a.click('#resume-btn');
+    await b.waitForSelector('#pause-modal', { state: 'hidden' });
+    await b.evaluate(() => window.PikachuApp.online.ws.close());
+    await a.waitForSelector('#peer-wait');
+    const clock = await a.innerText('#timer-text');
+    await a.waitForTimeout(1300);
+    assert.equal(await a.innerText('#timer-text'), clock);
+    await b.waitForSelector('.tile-btn', { timeout: 9000 });
+    assert.deepEqual(await board(b), before);
+    console.log('Online match and reconnect passed');
     const notice = alerts[0].content;
     assert.ok(notice.includes(url + '/admin#lock'));
     assert.ok(!notice.includes('local-smoke'));
@@ -101,6 +203,30 @@ async function run() {
     await a.waitForSelector('#lock-overlay', { state: 'hidden' });
     await b.waitForSelector('#lock-overlay', { state: 'hidden' });
     await match(a);
+    for (const target of [3, 1]) {
+      server.send('expire');
+      for (const page of [a, b]) await page.waitForSelector('#result-modal');
+      if (target === 3) {
+        await b.reload();
+        await b.waitForSelector('#result-modal');
+      }
+      await b.click('#result-retry-btn');
+      for (const page of [a, b]) {
+        await page.waitForSelector('#result-modal', { state: 'hidden' });
+        assert.equal(await page.textContent('#mobile-level'), 'Ải ' + target);
+        assert.equal(await page.textContent('#attempt'), target === 3 ? 'Lượt cuối' : 'Lượt 1/2');
+      }
+    }
+    console.log('Online retries passed');
+    await a.click('#back-lobby-btn');
+    await a.waitForSelector('#lobby-screen');
+    await b.waitForSelector('#lobby-screen');
+    assert.equal(await a.locator('.level-card:enabled').count(), 1);
+    await b.click('#leave-room-btn');
+    await b.waitForSelector('#online-join-controls');
+    await b.reload();
+    await b.waitForSelector('#lock-overlay', { state: 'hidden' });
+    assert.equal(await b.evaluate(() => window.PikachuApp.online.seat), null);
     await admin.click('#logout-btn');
     await admin.waitForSelector('#login-panel');
     assert.deepEqual(errors, []);

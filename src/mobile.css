@@ -1,0 +1,321 @@
+/* The outer tracks are only for paths along the edge. */
+.board-grid .border-cell {
+  width: 100%;
+  height: 100%;
+}
+.board-grid {
+  touch-action: none;
+}
+.board-grid img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+#mobile-level {
+  display: none;
+}
+#attempt {
+  color: #fde68a;
+  font-size: 0.78rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.retry-note {
+  font-size: 0.84rem;
+  color: #cbd5e1;
+  text-align: center;
+}
+#focus-btn,
+#full-btn {
+  background: #16253c;
+  color: #bae6fd;
+  font-size: 22px;
+  border-radius: 10px;
+  border: 1px solid #334960;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
+}
+#focus-btn[aria-pressed='true'] {
+  background: #fde047;
+  color: #172033;
+}
+#peer-wait {
+  z-index: 80;
+}
+body:has(.compact:not(.hidden)) {
+  overflow: hidden;
+  min-height: 0;
+}
+.game-screen.compact {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  max-width: none;
+  padding: max(3px, env(safe-area-inset-top)) max(3px, env(safe-area-inset-right))
+    max(4px, env(safe-area-inset-bottom)) max(3px, env(safe-area-inset-left));
+  display: grid;
+  gap: 4px;
+  grid-template: 'nav' 40px 'time' 26px 'scores' auto 'board' minmax(0, 1fr) 'tools' 44px / minmax(
+      0,
+      1fr
+    );
+}
+.compact .game-topbar {
+  display: contents;
+}
+.compact .topbar-left {
+  grid-area: nav;
+  flex-wrap: nowrap;
+  gap: 4px;
+  justify-content: space-between;
+}
+.compact #mobile-level {
+  display: inline;
+  white-space: nowrap;
+  color: #fff;
+  font-size: 0.95rem;
+}
+.compact #back-lobby-btn {
+  font-size: 0;
+  height: 40px;
+  width: 40px;
+  padding: 0;
+  gap: 0;
+}
+.compact #back-lobby-btn::before {
+  content: '←';
+  font-size: 21px;
+}
+.compact .level-info-pill,
+.compact .player-avatar,
+.compact .sel-pill,
+.compact .player-head,
+.compact .team-label,
+.compact .team-score-num,
+.compact .versus-standing,
+.compact .mouse-switch > span,
+.compact #hud-room-badge {
+  display: none;
+}
+.compact .topbar-center {
+  grid-area: time;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: 0 5px;
+}
+.compact .timer-meta {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.compact .timer-track {
+  height: 5px;
+}
+.compact .players-hud {
+  grid-area: scores;
+  gap: 4px;
+  grid-template-columns: 1fr 1fr;
+}
+.compact .player-card {
+  padding: 4px 7px;
+  border-width: 1px;
+  border-radius: 9px;
+  min-width: 0;
+}
+.compact .player-stats {
+  margin: 0;
+  font-size: 11px;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+.compact .player-stats::before {
+  font-weight: 800;
+}
+.compact .p1-card .player-stats::before {
+  content: 'P1';
+  color: #fde047;
+}
+.compact .p2-card .player-stats::before {
+  content: 'P2';
+  color: #7dd3fc;
+}
+.compact .score-num {
+  font-size: 15px;
+  margin-right: auto;
+}
+.compact .team-center-card {
+  grid-column: 1/-1;
+  grid-row: 2;
+  flex-direction: row;
+  justify-content: center;
+  background: none;
+  padding: 0;
+  border: 0;
+  gap: 2px;
+  min-width: 0;
+}
+.compact .mouse-switch,
+.compact .online-emote-bar {
+  margin: 0;
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+.compact :is(.mouse-pill, .emote-pill) {
+  font-size: 11px;
+  padding: 3px 6px;
+  min-height: 30px;
+}
+.compact .board-stage {
+  grid-area: board;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2px;
+  border-radius: 12px;
+}
+.compact .tile-btn:active {
+  transform: scale(0.94);
+}
+.compact .cursor-tag {
+  font-size: 7px;
+  padding: 0 2px;
+}
+.compact .toast-banner {
+  position: fixed;
+  top: max(4px, env(safe-area-inset-top));
+  font-size: 11px;
+  line-height: 14px;
+  padding: 4px 10px;
+  width: max-content;
+  max-height: 38px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.compact .mouse-pill {
+  min-width: 44px;
+}
+.compact .tile-btn {
+  -webkit-touch-callout: none;
+}
+.compact .tile-btn .tile-inner {
+  pointer-events: none;
+}
+.compact .topbar-right {
+  grid-area: tools;
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  grid-template-columns: 1fr 1fr 40px 40px 44px;
+}
+.compact .topbar-right .btn {
+  font-size: 0;
+  padding: 0;
+  height: 100%;
+  gap: 0;
+  min-width: 0;
+}
+.compact .topbar-right .btn::before {
+  font-size: 18px;
+}
+.compact .btn-tool span {
+  font-size: 14px;
+  padding-left: 4px;
+}
+.compact #hint-btn::before {
+  content: '💡';
+}
+.compact #shuffle-btn::before {
+  content: '🔀';
+}
+.compact #pause-btn::before {
+  content: 'Ⅱ';
+  font-weight: 900;
+}
+.compact #sfx-btn::before {
+  content: '🔊';
+}
+.compact #bgm-btn::before {
+  content: '♫';
+}
+.compact [aria-pressed='false']:is(#sfx-btn, #bgm-btn) {
+  opacity: 0.48;
+  text-decoration: line-through;
+}
+.compact.focus .team-center-card {
+  display: none;
+}
+.compact.focus .players-hud {
+  display: none;
+}
+.compact.focus {
+  grid-template-rows: 40px 26px 0 minmax(0, 1fr) 44px;
+  gap: 2px;
+}
+.modal-card {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+@media (orientation: landscape) {
+  .game-screen.compact {
+    grid-template: 'nav time tools' 40px 'scores board tools' minmax(0, 1fr) / 78px minmax(0, 1fr) 56px;
+  }
+  .compact .topbar-left {
+    grid-column: 1/3;
+    width: 49%;
+    max-width: 350px;
+  }
+  .compact .topbar-center {
+    grid-column: 1/3;
+    justify-self: end;
+    width: 49%;
+    align-self: center;
+  }
+  .compact .players-hud {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+  }
+  .compact .player-stats {
+    display: grid;
+    justify-items: center;
+    gap: 1px;
+  }
+  .compact .score-num {
+    margin: 0;
+    font-size: 13px;
+  }
+  .compact .team-center-card {
+    order: 3;
+  }
+  .compact .mouse-switch,
+  .compact .online-emote-bar {
+    flex-direction: column;
+    width: 100%;
+  }
+  .compact :is(.mouse-pill, .emote-pill) {
+    width: 100%;
+    padding: 1px;
+    min-height: 27px;
+  }
+  .compact .topbar-right {
+    grid-template: repeat(5, minmax(0, 1fr)) / 1fr;
+    align-self: stretch;
+  }
+  .compact.focus .players-hud {
+    display: none;
+  }
+  .game-screen.compact.focus {
+    grid-template-columns: 0 minmax(0, 1fr) 52px;
+  }
+}
+@media (orientation: landscape) and (max-height: 330px) {
+  .compact .player-stats span {
+    display: none;
+  }
+  .compact .player-card {
+    padding: 1px;
+  }
+  .compact :is(.mouse-pill, .emote-pill) {
+    min-height: 22px;
+  }
+}

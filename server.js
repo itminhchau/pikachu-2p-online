@@ -260,19 +260,88 @@ function stopRoomTimer(room) {
 function startRoomTimer(room) {
   stopRoomTimer(room);
   room.timer = setInterval(() => {
-    if (gameLocked || room.status !== 'playing') return;
+    if (gameLocked || waitingForPlayer(room) || room.status !== 'playing') return;
     room.timeLeft = Math.max(0, room.timeLeft - 1);
     broadcast(room, { type: 'timer_sync', timeLeft: room.timeLeft });
     if (room.timeLeft <= 0) {
       stopRoomTimer(room);
       room.status = 'lost';
-      broadcast(room, {
+      const reset = room.lastChance;
+      room.retryLevel = reset ? 1 : room.settings.level;
+      if (reset) {
+        room.retries.clear();
+        room.maxLevel = 1;
+      } else {
+        room.retries.add(attemptKey(room.settings));
+      }
+      room.result = {
+        reset,
         type: 'game_over',
         players: serializePlayers(room),
         remainingPairs: countRemainingTiles(room.board, room.rows, room.cols) / 2,
-      });
+      };
+      broadcast(room, room.result);
     }
   }, 1000);
+}
+
+function attemptKey({level, difficulty, mode}) {
+  return [difficulty, mode, level].join(':');
+}
+
+function waitingForPlayer(room) {
+  return [room.hostWs, room.guestWs].some(client => client?.resumeTimer);
+}
+
+function snapshot(room) {
+  return {
+    type: 'game_started',
+    settings: room.settings,
+    board: room.board,
+    rows: room.rows,
+    cols: room.cols,
+    timeLeft: room.timeLeft,
+    totalTime: room.totalTime,
+    hintsLeft: room.hintsLeft,
+    shufflesLeft: room.shufflesLeft,
+    players: serializePlayers(room),
+    versusWins: room.versusWins,
+    paused: room.status === 'paused',
+    lastChance: room.lastChance,
+  };
+}
+
+function restoreView(ws, room) {
+  if (room.status === 'lobby') return;
+  sendJSON(ws, snapshot(room));
+  if (room.result) sendJSON(ws, room.result);
+}
+
+function sendSeat(ws, room) {
+  ws.resumeKey = crypto.randomUUID();
+  sendJSON(ws, {
+    type: 'room_joined', code: room.code, playerId: ws.playerId,
+    resumeKey: ws.resumeKey, hasGuest: !!room.guestWs, settings: room.settings, maxLevel: room.maxLevel,
+  });
+}
+
+function resumeRoom(ws, msg) {
+  const room = rooms.get(msg.code);
+  // A guest may have been promoted while their tab was reconnecting.
+  const slot = room?.hostWs?.resumeKey === msg.resumeKey ? 'hostWs' : 'guestWs';
+  const old = room?.[slot];
+  if (!old || !msg.resumeKey || old.resumeKey !== msg.resumeKey || ws.roomCode) {
+    return sendJSON(ws, {type: 'resume_failed'});
+  }
+  clearTimeout(old.resumeTimer);
+  old.roomCode = null;
+  old.close();
+  room[slot] = ws;
+  ws.roomCode = room.code;
+  ws.playerId = slot === 'hostWs' ? 1 : 2;
+  sendSeat(ws, room);
+  restoreView(ws, room);
+  broadcast(room, {type: 'peer_wait', waiting: waitingForPlayer(room)});
 }
 
 function startMatchInRoom(room, levelNum, difficultyKey, mode) {
@@ -283,6 +352,9 @@ function startMatchInRoom(room, levelNum, difficultyKey, mode) {
     level: Number(levelNum) || room.settings.level,
   };
 
+  if (room.maxLevel) room.settings.level = Math.min(room.settings.level, room.maxLevel);
+  room.lastChance = room.retries.has(attemptKey(room.settings));
+  room.result = null;
   const config = getLevelConfig(room.settings.level, room.settings.difficulty);
   room.config = config;
   room.rows = config.rows;
@@ -299,20 +371,7 @@ function startMatchInRoom(room, levelNum, difficultyKey, mode) {
   };
   room.board = createBoard(config.rows, config.cols, config.uniqueTypes, CHARACTERS);
 
-  broadcast(room, {
-    type: 'game_started',
-    settings: room.settings,
-    board: room.board,
-    rows: room.rows,
-    cols: room.cols,
-    timeLeft: room.timeLeft,
-    totalTime: room.totalTime,
-    hintsLeft: room.hintsLeft,
-    shufflesLeft: room.shufflesLeft,
-    players: serializePlayers(room),
-    versusWins: room.versusWins,
-  });
-
+  broadcast(room, snapshot(room));
   startRoomTimer(room);
 }
 
@@ -417,6 +476,8 @@ function handleSelectTile(room, playerId, r, c) {
   if (remaining === 0) {
     stopRoomTimer(room);
     room.status = 'won';
+    room.retries.delete(attemptKey(room.settings));
+    if (room.maxLevel && room.settings.level === room.maxLevel) room.maxLevel += 1;
     const timeBonus = Math.round(room.timeLeft * 15 * room.config.difficulty.scoreMult);
     const ratio = room.timeLeft / room.totalTime;
     const stars = ratio >= 0.42 ? 3 : ratio >= 0.18 ? 2 : 1;
@@ -447,7 +508,7 @@ function handleSelectTile(room, playerId, r, c) {
       cleared: true,
     });
 
-    broadcast(room, {
+    room.result = {
       type: 'level_clear',
       level: room.settings.level,
       difficulty: room.settings.difficulty,
@@ -458,7 +519,8 @@ function handleSelectTile(room, playerId, r, c) {
       winner,
       versusWins: room.versusWins,
       players: serializePlayers(room),
-    });
+    };
+    broadcast(room, room.result);
     return;
   }
 
@@ -534,7 +596,7 @@ const server = http.createServer(async (req, res) => {
           level: room.settings.level,
           difficulty: room.settings.difficulty,
           mode: room.settings.mode,
-          players: (room.hostWs ? 1 : 0) + (room.guestWs ? 1 : 0),
+          players: [room.hostWs, room.guestWs].filter(client => client?.readyState === 1).length,
         });
       }
       sendApiJson(res, 200, {
@@ -589,6 +651,7 @@ const server = http.createServer(async (req, res) => {
         stopRoomTimer(room);
         [room.hostWs, room.guestWs].forEach((client) => {
           if (client) {
+            clearTimeout(client.resumeTimer);
             client.roomCode = null;
             client.playerId = null;
             sendJSON(client, {
@@ -719,6 +782,8 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    if (!msg) return;
+    if (msg.type === 'resume_room') return resumeRoom(ws, msg);
     if (gameLocked && msg.type !== 'leave_room') {
       sendJSON(ws, {
         type: 'lock_state',
@@ -753,18 +818,14 @@ wss.on('connection', (ws, req) => {
         versusWins: { p1: 0, p2: 0 },
         players: { 1: makePlayerState(1), 2: makePlayerState(2) },
         timer: null,
+        retries: new Set(),
+        maxLevel: null,
       };
       rooms.set(code, room);
       ws.roomCode = code;
       ws.playerId = 1;
 
-      sendJSON(ws, {
-        type: 'room_joined',
-        code,
-        playerId: 1,
-        hasGuest: false,
-        settings: room.settings,
-      });
+      sendSeat(ws, room);
       broadcastPresence();
       return;
     }
@@ -776,7 +837,8 @@ wss.on('connection', (ws, req) => {
         sendJSON(ws, { type: 'room_error', message: `Không tìm thấy phòng "${code}".` });
         return;
       }
-      if (room.guestWs && room.guestWs !== ws && room.guestWs.readyState === 1) {
+      if (room.hostWs === ws || room.guestWs === ws) return;
+      if (room.guestWs) {
         sendJSON(ws, { type: 'room_error', message: `Phòng "${code}" đã đủ 2 người chơi.` });
         return;
       }
@@ -786,13 +848,7 @@ wss.on('connection', (ws, req) => {
       ws.roomCode = code;
       ws.playerId = 2;
 
-      sendJSON(ws, {
-        type: 'room_joined',
-        code,
-        playerId: 2,
-        hasGuest: true,
-        settings: room.settings,
-      });
+      sendSeat(ws, room);
 
       broadcast(room, {
         type: 'room_updated',
@@ -801,21 +857,8 @@ wss.on('connection', (ws, req) => {
         settings: room.settings,
       });
 
-      if (room.status === 'playing' || room.status === 'paused') {
-        sendJSON(ws, {
-          type: 'game_started',
-          settings: room.settings,
-          board: room.board,
-          rows: room.rows,
-          cols: room.cols,
-          timeLeft: room.timeLeft,
-          totalTime: room.totalTime,
-          hintsLeft: room.hintsLeft,
-          shufflesLeft: room.shufflesLeft,
-          players: serializePlayers(room),
-          versusWins: room.versusWins,
-        });
-      }
+      restoreView(ws, room);
+      if (waitingForPlayer(room)) sendJSON(ws, {type: 'peer_wait', waiting: true});
       return;
     }
 
@@ -828,11 +871,12 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    if (waitingForPlayer(room)) return;
     if (msg.type === 'update_settings' && ws.playerId === 1 && room.status === 'lobby') {
       room.settings = {
         mode: msg.settings?.mode || room.settings.mode,
         difficulty: msg.settings?.difficulty || room.settings.difficulty,
-        level: Number(msg.settings?.level) || room.settings.level,
+        level: Math.min(Number(msg.settings?.level) || room.settings.level, room.maxLevel || Infinity),
       };
       broadcast(room, {
         type: 'room_updated',
@@ -844,9 +888,11 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'start_level') {
-      // Host can always start; both can trigger retry/next after finishing
-      if (ws.playerId === 1 || room.status === 'won' || room.status === 'lost') {
-        startMatchInRoom(room, msg.level, msg.difficulty, msg.mode);
+      // Ignore simultaneous retry clicks once the first one has started a new board.
+      if ((ws.playerId === 1 && ['lobby', 'paused'].includes(room.status)) ||
+          room.status === 'won' || room.status === 'lost') {
+        if (room.status === 'lost') startMatchInRoom(room, room.retryLevel);
+        else startMatchInRoom(room, msg.level, msg.difficulty, msg.mode);
       }
       return;
     }
@@ -917,17 +963,28 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'quit_to_lobby') {
       stopRoomTimer(room);
+      if (room.status === 'lost') room.settings.level = room.retryLevel;
       room.status = 'lobby';
       broadcast(room, {
         type: 'returned_to_lobby',
         byPlayer: ws.playerId,
+        maxLevel: room.maxLevel,
         settings: room.settings,
       });
     }
   });
 
   ws.on('close', () => {
-    leaveCurrentRoom(ws);
+    const room = rooms.get(ws.roomCode);
+    if (room) {
+      ws.resumeTimer = setTimeout(() => {
+        if (!ws.roomCode) return;
+        leaveCurrentRoom(ws);
+        broadcast(room, {type: 'peer_wait', waiting: false});
+        broadcastPresence();
+      }, 60000);
+      broadcast(room, {type: 'peer_wait', waiting: true});
+    }
     broadcastPresence();
   });
 });
@@ -935,6 +992,7 @@ wss.on('connection', (ws, req) => {
 function leaveCurrentRoom(ws) {
   if (!ws.roomCode) return;
   const room = rooms.get(ws.roomCode);
+  clearTimeout(ws.resumeTimer);
   const oldPlayerId = ws.playerId;
   ws.roomCode = null;
   ws.playerId = null;
@@ -942,16 +1000,18 @@ function leaveCurrentRoom(ws) {
 
   if (oldPlayerId === 1 && room.hostWs === ws) {
     // If host leaves, promote guest or close room
-    if (room.guestWs && room.guestWs.readyState === 1) {
+    if (room.guestWs) {
       room.hostWs = room.guestWs;
       room.guestWs = null;
       room.hostWs.playerId = 1;
       stopRoomTimer(room);
+      if (room.status === 'lost') room.settings.level = room.retryLevel;
       room.status = 'lobby';
       sendJSON(room.hostWs, {
         type: 'host_promoted',
         code: room.code,
         playerId: 1,
+        maxLevel: room.maxLevel,
         hasGuest: false,
         settings: room.settings,
       });
@@ -961,7 +1021,7 @@ function leaveCurrentRoom(ws) {
     }
   } else if (oldPlayerId === 2 && room.guestWs === ws) {
     room.guestWs = null;
-    if (room.hostWs && room.hostWs.readyState === 1) {
+    if (room.hostWs) {
       sendJSON(room.hostWs, {
         type: 'peer_left',
         code: room.code,

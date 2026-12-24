@@ -21,6 +21,7 @@ const DEFAULT_SAVE = {
   stars: {}, // key: `${diff}_${level}` => 1..3
   bestScores: {}, // key: `${diff}_${level}` => number
   unlockAll: false,
+  retries: {},
   artMode: 'official', // 'official' | 'svg'
   artModeMigratedV2: true,
   sfxEnabled: true,
@@ -118,7 +119,7 @@ export class Pikachu2PGame {
     this.renderLobby();
 
     this.showScreen('lobby');
-    this.checkInviteQueryParam();
+    if (!online.seat) this.checkInviteQueryParam();
     if (online.canUseOnline()) {
       online.connect().catch(() => {});
     }
@@ -419,7 +420,7 @@ export class Pikachu2PGame {
 
     // Result modal
     this.dom.resultNextBtn.addEventListener('click', () => {
-      this.dom.resultModal.classList.add('hidden');
+      if (!this.isOnlineActive()) this.dom.resultModal.classList.add('hidden');
       const nextLvl = Math.min(LEVELS.length, this.currentLevel + 1);
       if (this.isOnlineActive()) {
         online.send('start_level', {
@@ -432,7 +433,7 @@ export class Pikachu2PGame {
       }
     });
     this.dom.resultRetryBtn.addEventListener('click', () => {
-      this.dom.resultModal.classList.add('hidden');
+      if (!this.isOnlineActive()) this.dom.resultModal.classList.add('hidden');
       if (this.isOnlineActive()) {
         online.send('start_level', {
           level: this.currentLevel,
@@ -450,16 +451,74 @@ export class Pikachu2PGame {
 
     // Global keyboard controls for 2 players
     window.addEventListener('keydown', (e) => this.handleKeyDown(e));
-    window.addEventListener('resize', () => {
-      if (this.status === 'playing' || this.status === 'paused') {
-        this.computeTileSize();
+    document.getElementById('stop-wait').onclick = () => online.send('leave_room');
+    const focus = document.getElementById('focus-btn');
+    focus.onclick = () => {
+      const active = this.dom.gameScreen.classList.toggle('focus');
+      focus.setAttribute('aria-pressed', String(active));
+      this.layout();
+    };
+    const full = document.getElementById('full-btn');
+    full.onclick = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        if (!this.dom.gameScreen.classList.contains('focus')) focus.click();
+        this.showToast('Đã bật tập trung. Trình duyệt không hỗ trợ toàn màn hình.');
       }
-      this.syncCanvasSize();
+    };
+    document.addEventListener('fullscreenchange', () => {
+      full.textContent = document.fullscreenElement ? '⊡' : '⛶';
+      this.layout();
     });
+    window.addEventListener('resize', this.layout);
+    new ResizeObserver(this.layout).observe(this.dom.boardStage);
+    this.bindSwipe();
+  }
+
+  layout = () => {
+    if (this.dom.gameScreen.classList.contains('hidden') || !this.config) return;
+    this.computeTileSize();
+    this.syncCanvasSize();
+  };
+
+  bindSwipe() {
+    const grid = this.dom.boardGrid;
+    let start, suppressClick = false;
+    grid.addEventListener('pointerdown', e => {
+      suppressClick = false;
+      start = null;
+      if (!e.isPrimary || e.pointerType === 'mouse') return;
+      const tile = e.target.closest('.tile-btn');
+      if (tile) start = { tile, id: e.pointerId, x: e.clientX, y: e.clientY };
+    });
+    grid.addEventListener('pointercancel', () => { start = null; });
+    grid.addEventListener('pointerup', e => {
+      if (!start || e.pointerId !== start.id) return;
+      const {tile, x, y} = start;
+      start = null;
+      if (Math.hypot(e.clientX - x, e.clientY - y) < 10) return;
+      const end = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tile-btn');
+      if (end === tile) return;
+      suppressClick = true;
+      if (!end || !grid.contains(tile) || !grid.contains(end)) return;
+      const player = this.players[this.isOnlineActive() ? online.myPlayerId : this.resolveMousePlayer()];
+      const r = Number(tile.dataset.r), c = Number(tile.dataset.c);
+      if (player.selected && (player.selected.r !== r || player.selected.c !== c)) return;
+      if (!player.selected) this.selectCell(r, c);
+      this.selectCell(Number(end.dataset.r), Number(end.dataset.c));
+    });
+    grid.addEventListener('click', e => {
+      if (suppressClick) e.stopPropagation();
+      suppressClick = false;
+    }, true);
   }
 
   showScreen(screenName) {
     this.dom.lobbyScreen.classList.toggle('hidden', screenName !== 'lobby');
+    if (screenName === 'game') window.scrollTo(0, 0);
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.dom.gameScreen.classList.toggle('hidden', screenName !== 'game');
   }
 
@@ -482,6 +541,7 @@ export class Pikachu2PGame {
     waiting();
     online.onStatus((state, message) => {
       if (state === 'disconnected') {
+        this.setPeerWaiting(false);
         waiting();
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = setTimeout(() => online.connect().catch(() => {}), 3000);
@@ -496,6 +556,8 @@ export class Pikachu2PGame {
         if (this.status !== 'menu') {
           this.stopTimer();
           this.status = 'menu';
+          this.dom.pauseModal.classList.add('hidden');
+          this.dom.resultModal.classList.add('hidden');
           this.showScreen('lobby');
         }
         this.renderLobby();
@@ -508,6 +570,23 @@ export class Pikachu2PGame {
         return;
       }
 
+      if (msg.type === 'peer_wait') {
+        this.setPeerWaiting(msg.waiting);
+        return;
+      }
+      if (msg.type === 'resume_failed') {
+        this.playType = 'online';
+        this.setOnlineBanner('Không thể khôi phục chỗ chơi. Hãy vào lại phòng hoặc tạo phòng mới.', true);
+        this.renderLobby();
+        return;
+      }
+      if (['room_kicked', 'room_left', 'host_promoted'].includes(msg.type)) this.setPeerWaiting(false);
+      if (msg.type === 'host_promoted') {
+        this.status = 'menu';
+        this.dom.pauseModal.classList.add('hidden');
+        this.dom.resultModal.classList.add('hidden');
+        this.showScreen('lobby');
+      }
       if (msg.type === 'room_kicked') {
         this.stopTimer();
         this.clearHint();
@@ -537,6 +616,7 @@ export class Pikachu2PGame {
       }
 
       if (msg.type === 'room_joined' || msg.type === 'host_promoted') {
+        this.roomMax = msg.maxLevel;
         this.playType = 'online';
         if (msg.settings) {
           this.mode = msg.settings.mode;
@@ -573,6 +653,10 @@ export class Pikachu2PGame {
       }
 
       if (msg.type === 'room_left') {
+        this.status = 'menu';
+        this.dom.pauseModal.classList.add('hidden');
+        this.dom.resultModal.classList.add('hidden');
+        this.showScreen('lobby');
         this.renderLobby();
         return;
       }
@@ -692,11 +776,12 @@ export class Pikachu2PGame {
 
       if (msg.type === 'game_over') {
         this.players = msg.players;
-        this.showGameOverModal(msg.remainingPairs);
+        this.showGameOverModal(msg.remainingPairs, msg.reset);
         return;
       }
 
       if (msg.type === 'returned_to_lobby') {
+        this.roomMax = msg.maxLevel;
         if (msg.settings) {
           this.mode = msg.settings.mode;
           this.difficulty = msg.settings.difficulty;
@@ -717,6 +802,11 @@ export class Pikachu2PGame {
     if (!this.dom.onlineStatusBanner) return;
     this.dom.onlineStatusBanner.textContent = text;
     this.dom.onlineStatusBanner.classList.toggle('error', isError);
+  }
+
+  setPeerWaiting(waiting) {
+    this.peerWaiting = waiting;
+    document.getElementById('peer-wait').classList.toggle('hidden', !waiting);
   }
 
   async joinOnlineRoom(code) {
@@ -755,9 +845,10 @@ export class Pikachu2PGame {
     this.shufflesLeft = msg.shufflesLeft;
     this.players = msg.players;
     this.versusWins = msg.versusWins || { p1: 0, p2: 0 };
-    this.status = 'playing';
+    this.lastChance = !!msg.lastChance;
+    this.status = msg.paused ? 'paused' : 'playing';
 
-    this.dom.pauseModal.classList.add('hidden');
+    this.dom.pauseModal.classList.toggle('hidden', !msg.paused);
     this.dom.resultModal.classList.add('hidden');
     this.showScreen('game');
 
@@ -819,13 +910,14 @@ export class Pikachu2PGame {
 
   renderLevelGrid() {
     const maxUnlocked = this.save.unlocked[this.difficulty] || 1;
+    this.dom.unlockAllBtn.classList.toggle('hidden', this.isOnlineActive());
     this.dom.unlockAllBtn.textContent = this.save.unlockAll
       ? `🔓 Đang mở tự do ${LEVELS.length} màn`
       : '🔒 Chế độ vượt từng màn (Bấm để mở hết)';
 
     this.views.level({
       difficulty: this.difficulty, current: this.currentLevel,
-      max: this.isOnlineActive() || this.save.unlockAll ? Infinity : maxUnlocked,
+      max: this.isOnlineActive() ? (this.roomMax || Infinity) : this.save.unlockAll ? Infinity : maxUnlocked,
       guest: this.isOnlineGuest(), stars: this.save.stars,
       select: (level) => {
         this.currentLevel = level;
@@ -847,12 +939,17 @@ export class Pikachu2PGame {
     }
   }
 
+  attemptKey() {
+    return [this.difficulty, this.mode, this.currentLevel].join(':');
+  }
+
   startLevel(levelNum, difficultyKey) {
     this.stopTimer();
     this.clearHint();
 
     this.currentLevel = levelNum;
     this.difficulty = difficultyKey;
+    this.lastChance = !!this.save.retries[this.attemptKey()];
     this.config = getLevelConfig(levelNum, difficultyKey);
     this.rows = this.config.rows;
     this.cols = this.config.cols;
@@ -890,6 +987,7 @@ export class Pikachu2PGame {
   quitToLobby() {
     if (this.isOnlineActive()) {
       online.send('quit_to_lobby').catch(() => {});
+      return; // returned_to_lobby carries the authoritative campaign limit.
     }
     this.stopTimer();
     this.clearHint();
@@ -934,6 +1032,8 @@ export class Pikachu2PGame {
   }
 
   updateAudioButtons() {
+    this.dom.sfxBtn.setAttribute('aria-pressed', String(this.save.sfxEnabled));
+    this.dom.bgmBtn.setAttribute('aria-pressed', String(sound.bgmEnabled));
     this.dom.sfxBtn.textContent = this.save.sfxEnabled ? '🔊 Âm hiệu: Bật' : '🔇 Âm hiệu: Tắt';
     this.dom.bgmBtn.textContent = sound.bgmEnabled ? '🎵 Nhạc nền: Bật' : '🎵 Nhạc nền: Tắt';
   }
@@ -949,6 +1049,8 @@ export class Pikachu2PGame {
   }
 
   updateHUD() {
+    document.getElementById('attempt').textContent = this.lastChance ? 'Lượt cuối' : 'Lượt 1/2';
+    document.getElementById('mobile-level').textContent = 'Ải ' + this.config.level;
     this.dom.hudLevelTitle.textContent = `Ải ${this.config.level}/${LEVELS.length}: ${this.config.name}`;
     this.dom.hudShiftBadge.textContent = `Luật: ${this.config.shiftLabel}`;
     this.dom.hudDiffBadge.textContent = this.config.difficulty.name;
@@ -990,6 +1092,7 @@ export class Pikachu2PGame {
     this.dom.shuffleBtn.disabled = this.shufflesLeft <= 0;
 
     const isOnline = this.isOnlineActive();
+    this.dom.restartFromPauseBtn.classList.toggle('hidden', this.isOnlineGuest());
     this.dom.hudRoomBadge.classList.toggle('hidden', !isOnline);
     if (isOnline) {
       this.dom.hudRoomBadge.textContent = `🌐 Phòng: ${online.roomCode} (Bạn là P${online.myPlayerId})`;
@@ -1005,35 +1108,42 @@ export class Pikachu2PGame {
    * so lightning bolts along the outer edge align with exact grid coordinates.
    */
   renderBoard() {
-    const grid = this.dom.boardGrid;
-    grid.style.gridTemplateColumns = `repeat(${this.cols + 2}, var(--tile-size))`;
-    grid.style.gridTemplateRows = `repeat(${this.rows + 2}, var(--tile-size))`;
-
-    // Dynamically adjust tile size to fit viewport comfortably
     this.computeTileSize();
-
     this.refreshTileHighlights();
     requestAnimationFrame(() => this.syncCanvasSize());
   }
 
   computeTileSize() {
-    const stageRect = this.dom.boardStage.getBoundingClientRect();
-    const isMobile = window.innerWidth <= 640;
-    const padW = isMobile ? 10 : 24;
-    const gap = isMobile ? 2 : 3;
-    const totalGapW = (this.cols + 1) * gap;
-    const availW = Math.max(240, (stageRect.width || window.innerWidth - 20) - padW - totalGapW);
-
-    const reservedH = isMobile ? 265 : 235;
-    const availH = Math.max(200, window.innerHeight - reservedH - (this.rows + 1) * gap);
-
-    const byWidth = Math.floor(availW / (this.cols + 2));
-    const byHeight = Math.floor(availH / (this.rows + 2));
-    const minTile = isMobile ? 24 : 36;
-    const size = Math.max(minTile, Math.min(72, byWidth, byHeight));
-
-    this.dom.boardGrid.style.setProperty('--tile-size', `${size}px`);
-    this.dom.boardGrid.classList.toggle('compact-tiles', size <= 38);
+    const { boardStage: stage, boardGrid: grid, gameScreen } = this.dom;
+    const compact = matchMedia('(max-width: 960px), (max-height: 540px)').matches ||
+      gameScreen.classList.contains('focus');
+    gameScreen.classList.toggle('compact', compact);
+    // CSS column flow transposes the display only. Board indices and network coordinates stay canonical.
+    const width = stage.clientWidth - (compact ? 6 : 20);
+    const height = compact ? stage.clientHeight - 6 : Math.max(320, innerHeight - stage.getBoundingClientRect().top - 40);
+    const gap = compact ? 2 : 3;
+    const rim = compact ? 6 : 12;
+    const fit = (space, count) => (space - rim * 2 - (count + 1) * gap) / count;
+    const normal = Math.min(fit(width, this.cols), fit(height, this.rows));
+    const rotated = Math.min(fit(width, this.rows), fit(height, this.cols));
+    this.transposed = compact && rotated > normal;
+    const size = Math.max(1, Math.min(72, Math.floor(this.transposed ? rotated : normal)));
+    const tracks = n => rim + 'px repeat(' + n + ', var(--tile-size)) ' + rim + 'px';
+    grid.style.gridAutoFlow = this.transposed ? 'column' : 'row';
+    grid.style.gridTemplateColumns = tracks(this.transposed ? this.rows : this.cols);
+    grid.style.gridTemplateRows = tracks(this.transposed ? this.cols : this.rows);
+    grid.style.gap = gap + 'px';
+    grid.style.setProperty('--tile-size', size + 'px');
+    grid.classList.toggle('compact-tiles', size <= 38);
+    const shifts = {down:'right', up:'left', left:'up', right:'down',
+      convergeX:'convergeY', convergeY:'convergeX', divergeX:'divergeY', divergeY:'divergeX'};
+    const mapped = this.transposed ? shifts[this.config.shift] : null;
+    const rule = window.PikachuApp.SHIFT_LABELS[mapped] || this.config.shiftLabel;
+    this.dom.hudShiftBadge.textContent = 'Luật: ' + rule;
+    document.getElementById('pause-info').textContent = [
+      'Ải ' + this.config.level + ' • ' + this.config.name, rule,
+      this.config.difficulty.name, this.isOnlineActive() ? 'Phòng ' + online.roomCode + ' • P' + online.myPlayerId : ''
+    ].filter(Boolean).join(' · ');
   }
 
   resolveMousePlayer() {
@@ -1051,7 +1161,7 @@ export class Pikachu2PGame {
   }
 
   selectCell = (r, c) => {
-          if (this.status !== 'playing') return;
+          if (this.peerWaiting || this.status !== 'playing') return;
           if (this.isOnlineActive()) {
             const myId = online.myPlayerId;
             this.players[myId].cursor = { r, c };
@@ -1064,6 +1174,7 @@ export class Pikachu2PGame {
   };
 
   handleKeyDown(e) {
+    if (this.peerWaiting) return;
     if (this.dom.lockOverlay && !this.dom.lockOverlay.classList.contains('hidden')) return;
     if (this.status !== 'playing' && this.status !== 'paused') return;
 
@@ -1167,6 +1278,7 @@ export class Pikachu2PGame {
   }
 
   moveCursor(playerId, dr, dc) {
+    if (this.transposed) [dr, dc] = [dc, dr];
     const p = this.players[playerId];
     let nr = p.cursor.r + dr;
     let nc = p.cursor.c + dc;
@@ -1413,6 +1525,7 @@ export class Pikachu2PGame {
     this.save.stars[key] = Math.max(this.save.stars[key] || 0, stars);
     this.save.bestScores[key] = Math.max(this.save.bestScores[key] || 0, finalScore);
 
+    if (!this.isOnlineActive()) delete this.save.retries[this.attemptKey()];
     const currentMax = this.save.unlocked[this.difficulty] || 1;
     if (this.currentLevel >= currentMax && this.currentLevel < LEVELS.length) {
       this.save.unlocked[this.difficulty] = this.currentLevel + 1;
@@ -1445,16 +1558,28 @@ export class Pikachu2PGame {
       <div class="stat-row total"><span>Tổng điểm màn:</span><strong>${finalScore.toLocaleString('vi-VN')}</strong></div>
     `;
 
+    this.dom.resultRetryBtn.textContent = '↻ Chơi lại';
     this.dom.resultNextBtn.classList.toggle('hidden', this.currentLevel >= LEVELS.length);
     this.dom.resultModal.classList.remove('hidden');
   }
 
   handleGameOver() {
     const remPairs = countRemainingTiles(this.board, this.rows, this.cols) / 2;
-    this.showGameOverModal(remPairs);
+    const reset = this.lastChance;
+    if (reset) {
+      for (const key of Object.keys(this.save.retries)) {
+        if (key.startsWith(this.difficulty + ':')) delete this.save.retries[key];
+      }
+      this.save.unlocked[this.difficulty] = 1;
+      this.save.unlockAll = false;
+    } else {
+      this.save.retries[this.attemptKey()] = true;
+    }
+    persistSave(this.save);
+    this.showGameOverModal(remPairs, reset);
   }
 
-  showGameOverModal(remPairs) {
+  showGameOverModal(remPairs, reset) {
     this.stopTimer();
     this.status = 'lost';
     sound.playGameOver();
@@ -1462,8 +1587,13 @@ export class Pikachu2PGame {
     const p1 = this.players[1];
     const p2 = this.players[2];
 
-    this.dom.resultTitle.textContent = '⏰ Hết Giờ Rồi!';
-    this.dom.resultSubtitle.textContent = `Còn ${remPairs} cặp nữa là qua Ải ${this.currentLevel}. Thử lại cùng nhau nhé!`;
+    const failed = this.currentLevel;
+    if (reset) this.currentLevel = 1;
+    this.dom.resultTitle.textContent = reset ? 'Hết lượt • Về ải 1' : 'Còn một cơ hội!';
+    this.dom.resultSubtitle.textContent = reset
+      ? 'Đã hết hai lượt ở ải ' + failed + '. Sao và kỷ lục vẫn được giữ.'
+      : 'Ải ' + failed + ' còn ' + remPairs + ' cặp. Hết giờ lần nữa sẽ về ải 1.';
+    this.dom.resultRetryBtn.textContent = reset ? '↻ Bắt đầu từ ải 1' : '↻ Chơi lại ải ' + failed;
     this.dom.resultStars.innerHTML =
       '<span class="res-star">★</span><span class="res-star">★</span><span class="res-star">★</span>';
     this.dom.resultStats.innerHTML = `
@@ -1478,6 +1608,7 @@ export class Pikachu2PGame {
 
   showToast(msg, duration = 2200) {
     const el = this.dom.toastBanner;
+    if (this.dom.gameScreen.classList.contains('compact')) duration = Math.min(duration, 1600);
     el.textContent = msg;
     el.classList.add('visible');
     clearTimeout(this._toastTimer);
@@ -1513,13 +1644,10 @@ export class Pikachu2PGame {
   spawnLightningBolt(path, playerId) {
     this.syncCanvasSize();
     const gridRect = this.dom.boardGrid.getBoundingClientRect();
-    const cellW = gridRect.width / (this.cols + 2);
-    const cellH = gridRect.height / (this.rows + 2);
-
-    const points = path.map((pt) => ({
-      x: (pt.c + 0.5) * cellW,
-      y: (pt.r + 0.5) * cellH,
-    }));
+    const points = path.map(({r, c}) => {
+      const rect = this.getCellElement(r, c).getBoundingClientRect();
+      return { x: rect.left - gridRect.left + rect.width / 2, y: rect.top - gridRect.top + rect.height / 2 };
+    });
 
     this.activeBolts.push({
       points,

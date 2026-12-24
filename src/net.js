@@ -4,6 +4,14 @@
   class OnlineClient {
     constructor() {
       this.ws = null;
+      this.cid = this.getTabSessionId();
+      try {
+        if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+          this.seat = JSON.parse(sessionStorage.getItem('pikachu_seat'));
+        } else sessionStorage.removeItem('pikachu_seat');
+      } catch {
+        /* in-memory reconnect still works */
+      }
       this.connected = false;
       this.roomCode = null;
       this.myPlayerId = null; // 1 (Host) | 2 (Guest)
@@ -40,7 +48,7 @@
 
     getWsUrl() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const cid = encodeURIComponent(this.getTabSessionId());
+      const cid = encodeURIComponent(this.cid);
       return `${proto}//${location.host}/?cid=${cid}`;
     }
 
@@ -62,7 +70,7 @@
       if (!this.canUseOnline()) {
         this.emitStatus(
           'unavailable',
-          'Bạn đang mở file trực tiếp (file://). Để chơi Online xa nhau, hãy mở qua link server (https://... hoặc http://localhost:3000).'
+          'Bạn đang mở file trực tiếp (file://). Để chơi Online xa nhau, hãy mở qua link server (https://... hoặc http://localhost:3000).',
         );
         return Promise.reject(new Error('No HTTP/WS host'));
       }
@@ -82,11 +90,13 @@
 
         ws.addEventListener('open', () => {
           this.connected = true;
+          if (this.seat) ws.send(JSON.stringify({ type: 'resume_room', ...this.seat }));
           this.emitStatus('connected', 'Đã kết nối máy chủ!');
           resolve();
         });
 
         ws.addEventListener('message', (event) => {
+          if (ws !== this.ws) return;
           let msg;
           try {
             msg = JSON.parse(event.data);
@@ -94,12 +104,24 @@
             return;
           }
           if (msg.type === 'room_joined' || msg.type === 'host_promoted') {
+            this.seat = {
+              code: msg.code,
+              playerId: msg.playerId,
+              resumeKey: msg.resumeKey || this.seat?.resumeKey,
+            };
+            try {
+              sessionStorage.setItem('pikachu_seat', JSON.stringify(this.seat));
+            } catch {}
             this.roomCode = msg.code;
             this.myPlayerId = msg.playerId;
             this.hasGuest = !!msg.hasGuest;
           } else if (msg.type === 'room_updated' || msg.type === 'peer_left') {
             this.hasGuest = !!msg.hasGuest;
-          } else if (msg.type === 'room_left') {
+          } else if (['room_left', 'resume_failed', 'room_kicked'].includes(msg.type)) {
+            this.seat = null;
+            try {
+              sessionStorage.removeItem('pikachu_seat');
+            } catch {}
             this.roomCode = null;
             this.myPlayerId = null;
             this.hasGuest = false;
@@ -108,6 +130,7 @@
         });
 
         ws.addEventListener('close', () => {
+          if (ws !== this.ws) return;
           this.connected = false;
           this.roomCode = null;
           this.myPlayerId = null;
