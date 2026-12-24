@@ -1107,6 +1107,12 @@ kbd {
   z-index: 50;
 }
 
+.lock-overlay {
+  background: rgba(2, 6, 23, 0.92);
+  backdrop-filter: blur(14px);
+  z-index: 100;
+}
+
 .modal-card {
   background: #0f172a;
   border: 1px solid rgba(148, 163, 184, 0.28);

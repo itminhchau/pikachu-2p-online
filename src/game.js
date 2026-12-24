@@ -234,6 +234,8 @@ class Pikachu2PGame {
       resultNextBtn: $('result-next-btn'),
       resultRetryBtn: $('result-retry-btn'),
       resultLobbyBtn: $('result-lobby-btn'),
+      lockOverlay: $('lock-overlay'),
+      lockOverlayMsg: $('lock-overlay-msg'),
     };
   }
 
@@ -485,6 +487,36 @@ class Pikachu2PGame {
     });
 
     online.onMessage((msg) => {
+      if (msg.type === 'lock_state') {
+        if (this.dom.lockOverlay) {
+          this.dom.lockOverlay.classList.toggle('hidden', !msg.locked);
+          if (msg.message && this.dom.lockOverlayMsg) {
+            this.dom.lockOverlayMsg.textContent = msg.message;
+          }
+        }
+        if (msg.locked) {
+          this.stopTimer();
+        } else if (this.status === 'playing' && !this.isOnlineActive()) {
+          this.startTimer();
+        }
+        return;
+      }
+
+      if (msg.type === 'room_kicked') {
+        this.stopTimer();
+        this.clearHint();
+        online.roomCode = null;
+        online.myPlayerId = null;
+        online.hasGuest = false;
+        this.status = 'menu';
+        this.dom.pauseModal.classList.add('hidden');
+        this.dom.resultModal.classList.add('hidden');
+        this.showScreen('lobby');
+        this.setOnlineBanner(msg.message || 'Phòng đã bị đóng bởi quản trị viên.', true);
+        this.renderLobby();
+        return;
+      }
+
       if (msg.type === 'presence_update') {
         if (this.dom.livePresencePill) {
           this.dom.livePresencePill.classList.remove('hidden');
@@ -1154,6 +1186,7 @@ class Pikachu2PGame {
   }
 
   handleKeyDown(e) {
+    if (this.dom.lockOverlay && !this.dom.lockOverlay.classList.contains('hidden')) return;
     if (this.status !== 'playing' && this.status !== 'paused') return;
 
     if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {

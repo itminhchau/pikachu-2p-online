@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản Trị — Pikachu 2P Online</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --card: #1e293b;
+      --border: rgba(148, 163, 184, 0.24);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #1e293b, #0b1120 65%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px 14px 40px;
+    }
+    .wrap {
+      max-width: 680px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 14px 35px rgba(0, 0, 0, 0.4);
+    }
+    h1 {
+      font-size: 1.35rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .status-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 800;
+    }
+    .status-open {
+      background: rgba(34, 197, 94, 0.2);
+      border: 1px solid rgba(74, 222, 128, 0.5);
+      color: #86efac;
+    }
+    .status-locked {
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fca5a5;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .stat-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+    }
+    .stat-val {
+      font-size: 1.5rem;
+      font-weight: 900;
+      color: #fde047;
+    }
+    .stat-lbl {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    label {
+      display: block;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: var(--text);
+      font-size: 0.95rem;
+      margin-bottom: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 18px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+      width: 100%;
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-lock {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      color: #fff;
+    }
+    .btn-unlock {
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      color: #fff;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #facc15, #f97316);
+      color: #111827;
+    }
+    .btn-sm {
+      width: auto;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      border-radius: 8px;
+    }
+    .room-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      margin-top: 8px;
+    }
+    .room-meta { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+    .error-msg {
+      color: #fca5a5;
+      font-size: 0.86rem;
+      margin-top: 8px;
+    }
+    .hidden { display: none !important; }
+    .top-links {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    a { color: #38bdf8; text-decoration: none; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top-links">
+      <a href="/">← Quay lại Game Pikachu</a>
+      <button id="logout-btn" class="btn btn-sm hidden" style="background:#334155;color:#fff;">Đăng xuất</button>
+    </div>
+
+    <!-- LOGIN BOX -->
+    <section id="login-panel" class="panel">
+      <h1>🔐 Đăng Nhập Quản Trị</h1>
+      <p style="color:#94a3b8;font-size:0.88rem;margin:8px 0 14px;">
+        Nhập mật khẩu quản trị để theo dõi người truy cập và khóa/mở khóa trò chơi.
+      </p>
+      <label for="admin-key-input">Mật khẩu quản trị</label>
+      <input id="admin-key-input" type="password" placeholder="Nhập ADMIN_KEY..." />
+      <button id="login-btn" class="btn btn-primary" type="button">🔓 Đăng Nhập</button>
+      <div id="login-error" class="error-msg hidden"></div>
+    </section>
+
+    <!-- DASHBOARD -->
+    <section id="dashboard-panel" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="panel">
+        <h1>
+          <span>🛡️ Bảng Điều Khiển Game</span>
+          <span id="game-status-pill" class="status-pill status-open">🟢 ĐANG MỞ</span>
+        </h1>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div id="stat-online" class="stat-val">0</div>
+            <div class="stat-lbl">Đang online</div>
+          </div>
+          <div class="stat-box">
+            <div id="stat-rooms" class="stat-val">0</div>
+            <div class="stat-lbl">Phòng đang mở</div>
+          </div>
+          <div class="stat-box">
+            <div id="stat-visits" class="stat-val">0</div>
+            <div class="stat-lbl">Tổng lượt vào</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <label for="lock-msg-input">Lời nhắn hiển thị cho người chơi khi khóa game</label>
+        <input id="lock-msg-input" type="text" maxlength="200" />
+        <button id="toggle-lock-btn" class="btn btn-lock" type="button">🔒 KHÓA GAME NGAY</button>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:1rem;">🏠 Danh sách phòng đang chơi</strong>
+          <button id="refresh-btn" class="btn btn-sm" style="background:#334155;color:#fff;" type="button">🔄 Làm mới</button>
+        </div>
+        <div id="rooms-list" style="margin-top:10px;color:#94a3b8;font-size:0.88rem;">
+          Chưa có phòng nào đang mở.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_ADMIN_KEY = 'pikachu_admin_key';
+    let adminKey = '';
+    let currentLocked = false;
+    let pollTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    async function apiFetch(path, options = {}) {
+      const res = await fetch(path, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKey,
+          ...(options.headers || {}),
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Lỗi máy chủ');
+      return data;
+    }
+
+    async function loadState() {
+      try {
+        const data = await apiFetch('/api/admin/state');
+        $('login-panel').classList.add('hidden');
+        $('dashboard-panel').classList.remove('hidden');
+        $('logout-btn').classList.remove('hidden');
+        $('login-error').classList.add('hidden');
+
+        currentLocked = !!data.gameLocked;
+        $('stat-online').textContent = data.onlineCount;
+        $('stat-rooms').textContent = data.rooms.length;
+        $('stat-visits').textContent = data.totalVisits;
+
+        if (!$('lock-msg-input').matches(':focus') && data.lockMessage) {
+          $('lock-msg-input').value = data.lockMessage;
+        }
+
+        const pill = $('game-status-pill');
+        pill.textContent = currentLocked ? '🔴 ĐANG KHÓA' : '🟢 ĐANG MỞ';
+        pill.className = `status-pill ${currentLocked ? 'status-locked' : 'status-open'}`;
+
+        const btn = $('toggle-lock-btn');
+        btn.textContent = currentLocked ? '🔓 MỞ KHÓA GAME LẠI' : '🔒 KHÓA GAME NGAY';
+        btn.className = `btn ${currentLocked ? 'btn-unlock' : 'btn-lock'}`;
+
+        const roomsEl = $('rooms-list');
+        if (!data.rooms.length) {
+          roomsEl.innerHTML = '<div style="color:#94a3b8;">Chưa có phòng nào đang mở.</div>';
+        } else {
+          roomsEl.innerHTML = data.rooms
+            .map(
+              (r) => `
+              <div class="room-item">
+                <div>
+                  <strong>Phòng ${r.code}</strong> (${r.players}/2 người)
+                  <div class="room-meta">Ải ${r.level} • ${r.difficulty} • ${r.status}</div>
+                </div>
+                <button class="btn btn-sm btn-lock" onclick="closeRoom('${r.code}')">✖ Đóng phòng</button>
+              </div>`
+            )
+            .join('');
+        }
+      } catch (err) {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        sessionStorage.removeItem(STORAGE_ADMIN_KEY);
+        $('dashboard-panel').classList.add('hidden');
+        $('login-panel').classList.remove('hidden');
+        $('login-error').textContent = err.message;
+        $('login-error').classList.remove('hidden');
+      }
+    }
+
+    async function closeRoom(code) {
+      await apiFetch('/api/admin/close-room', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      });
+      loadState();
+    }
+
+    async function tryLogin(key) {
+      adminKey = key.trim();
+      if (!adminKey) return;
+      sessionStorage.setItem(STORAGE_ADMIN_KEY, adminKey);
+      await loadState();
+      if (!pollTimer) {
+        pollTimer = setInterval(loadState, 3000);
+      }
+    }
+
+    $('login-btn').addEventListener('click', () => tryLogin($('admin-key-input').value));
+    $('admin-key-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') tryLogin($('admin-key-input').value);
+    });
+
+    $('toggle-lock-btn').addEventListener('click', async () => {
+      await apiFetch('/api/admin/lock', {
+        method: 'POST',
+        body: JSON.stringify({
+          locked: !currentLocked,
+          message: $('lock-msg-input').value,
+        }),
+      });
+      await loadState();
+    });
+
+    $('refresh-btn').addEventListener('click', loadState);
+    $('logout-btn').addEventListener('click', () => {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = null;
+      adminKey = '';
+      sessionStorage.removeItem(STORAGE_ADMIN_KEY);
+      $('dashboard-panel').classList.add('hidden');
+      $('logout-btn').classList.add('hidden');
+      $('login-panel').classList.remove('hidden');
+    });
+
+    // Auto-login via ?key= or sessionStorage
+    const params = new URLSearchParams(location.search);
+    const urlKey = params.get('key');
+    const savedKey = sessionStorage.getItem(STORAGE_ADMIN_KEY);
+    if (urlKey || savedKey) {
+      tryLogin(urlKey || savedKey);
+    }
+  </script>
+</body>
+</html>

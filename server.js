@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 // Reuse the exact same character, level, and game engine logic
@@ -24,9 +25,46 @@ const ROOT_DIR = __dirname;
 const NTFY_TOPIC = (process.env.NTFY_TOPIC ?? 'pikachu-chau-2026-notify').trim();
 const NTFY_SERVER = (process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
 const VISIT_COOLDOWN_MS = 2 * 60 * 1000; // Avoid spamming phone on rapid F5 refreshes
+const ADMIN_KEY = (process.env.ADMIN_KEY || 'minhchau2026').trim();
 
 let totalVisits = 0;
 const recentVisitIps = new Map();
+let gameLocked = false;
+let lockMessage = '🔒 Trò chơi hiện đang tạm khóa bởi quản trị viên. Vui lòng quay lại sau!';
+
+function isValidAdminKey(provided) {
+  if (typeof provided !== 'string' || !ADMIN_KEY) return false;
+  const a = Buffer.from(provided.trim(), 'utf8');
+  const b = Buffer.from(ADMIN_KEY, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function readJsonBody(req, maxBytes = 16384) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > maxBytes) {
+        reject(new Error('Body too large'));
+      }
+    });
+    req.on('end', () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendApiJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
+}
 
 function getVisitorKey(req) {
   try {
@@ -358,20 +396,117 @@ function handleSelectTile(room, playerId, r, c) {
   });
 }
 
-// HTTP Server for static files + /health
-const server = http.createServer((req, res) => {
+// HTTP Server for static files + /health + /admin
+const server = http.createServer(async (req, res) => {
   const reqPath = (req.url || '/').split('?')[0];
 
   if (reqPath === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(
-      JSON.stringify({
+    sendApiJson(res, 200, {
+      ok: true,
+      gameLocked,
+      onlineCount: wss.clients.size,
+      activeRooms: rooms.size,
+      totalVisits,
+    });
+    return;
+  }
+
+  if (reqPath === '/admin') {
+    const adminFile = path.join(ROOT_DIR, 'admin.html');
+    fs.readFile(adminFile, (err, content) => {
+      if (err) {
+        res.writeHead(404);
+        res.end('Admin page not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(content);
+    });
+    return;
+  }
+
+  if (reqPath.startsWith('/api/admin/')) {
+    const providedKey = req.headers['x-admin-key'];
+    if (!isValidAdminKey(providedKey)) {
+      sendApiJson(res, 401, { ok: false, error: 'Sai mật khẩu quản trị.' });
+      return;
+    }
+
+    if (reqPath === '/api/admin/state' && req.method === 'GET') {
+      const roomList = [];
+      for (const room of rooms.values()) {
+        roomList.push({
+          code: room.code,
+          status: room.status,
+          level: room.settings.level,
+          difficulty: room.settings.difficulty,
+          mode: room.settings.mode,
+          players: (room.hostWs ? 1 : 0) + (room.guestWs ? 1 : 0),
+        });
+      }
+      sendApiJson(res, 200, {
         ok: true,
+        gameLocked,
+        lockMessage,
         onlineCount: wss.clients.size,
-        activeRooms: rooms.size,
         totalVisits,
-      })
-    );
+        rooms: roomList,
+      });
+      return;
+    }
+
+    if (reqPath === '/api/admin/lock' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        gameLocked = !!body.locked;
+        if (typeof body.message === 'string' && body.message.trim()) {
+          lockMessage = body.message.trim().slice(0, 200);
+        }
+        if (gameLocked) {
+          for (const room of rooms.values()) {
+            stopRoomTimer(room);
+            if (room.status === 'playing') room.status = 'paused';
+          }
+        }
+        broadcastLockState();
+        broadcastPresence();
+        sendApiJson(res, 200, { ok: true, gameLocked, lockMessage });
+      } catch (err) {
+        sendApiJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+
+    if (reqPath === '/api/admin/close-room' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const code = String(body.code || '').trim().toUpperCase();
+        const room = rooms.get(code);
+        if (!room) {
+          sendApiJson(res, 404, { ok: false, error: 'Không tìm thấy phòng.' });
+          return;
+        }
+        stopRoomTimer(room);
+        [room.hostWs, room.guestWs].forEach((client) => {
+          if (client) {
+            client.roomCode = null;
+            client.playerId = null;
+            sendJSON(client, {
+              type: 'room_kicked',
+              message: 'Phòng đã bị đóng bởi quản trị viên.',
+            });
+          }
+        });
+        rooms.delete(code);
+        broadcastPresence();
+        sendApiJson(res, 200, { ok: true });
+      } catch (err) {
+        sendApiJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+
+    sendApiJson(res, 404, { ok: false, error: 'API not found' });
     return;
   }
 
@@ -411,6 +546,17 @@ function broadcastPresence() {
   });
 }
 
+function broadcastLockState() {
+  const payload = JSON.stringify({
+    type: 'lock_state',
+    locked: gameLocked,
+    message: lockMessage,
+  });
+  wss.clients.forEach((client) => {
+    if (client.readyState === 1) client.send(payload);
+  });
+}
+
 wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.roomCode = null;
@@ -438,6 +584,11 @@ wss.on('connection', (ws, req) => {
     );
   }
   broadcastPresence();
+  sendJSON(ws, {
+    type: 'lock_state',
+    locked: gameLocked,
+    message: lockMessage,
+  });
 
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -448,6 +599,20 @@ wss.on('connection', (ws, req) => {
     try {
       msg = JSON.parse(raw.toString());
     } catch {
+      return;
+    }
+
+    if (
+      gameLocked &&
+      ['create_room', 'join_room', 'start_level', 'select_tile', 'use_hint', 'use_shuffle'].includes(
+        msg.type
+      )
+    ) {
+      sendJSON(ws, {
+        type: 'lock_state',
+        locked: true,
+        message: lockMessage,
+      });
       return;
     }
 
