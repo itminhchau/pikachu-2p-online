@@ -112,7 +112,7 @@ function Levels({ difficulty, current, max, guest, stars, select }: LevelProps) 
   });
 }
 type Point = { r: number; c: number };
-type Player = { cursor: Point; selected: Point | null };
+type Player = { cursor: Point & { visible?: boolean }; selected: Point | null };
 type Select = (r: number, c: number) => void;
 const Tile = memo(function Tile({
   r,
@@ -191,7 +191,7 @@ export const views = {
           let classes = 'board-cell ' + (border ? 'border-cell' : id ? 'tile-btn' : 'empty-cell');
           if (!border) {
             for (const n of playerIds) {
-              if (at(players[n].cursor)) classes += ' p' + n + '-cursor';
+              if (players[n].cursor.visible !== false && at(players[n].cursor)) classes += ' p' + n + '-cursor';
               if (at(players[n].selected)) classes += ' p' + n + '-selected';
             }
             if (at(hint?.a) || at(hint?.b)) classes += ' hint-glow';

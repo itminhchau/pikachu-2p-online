@@ -479,6 +479,9 @@ export class Pikachu2PGame {
 
   bindSwipe() {
     const grid = this.dom.boardGrid;
+    this.dom.gameScreen.addEventListener('click', e => {
+      if (!e.target.closest('.tile-btn, button, a, input, select, textarea')) this.cancelSelection();
+    });
     let start, suppressClick = false;
     grid.addEventListener('pointerdown', e => {
       suppressClick = false;
@@ -695,8 +698,8 @@ export class Pikachu2PGame {
       if (msg.type === 'match_fail') {
         if (msg.players) this.players = msg.players;
         if (msg.playerId === online.myPlayerId) sound.playError();
-        this.flashMismatch(msg.a.r, msg.a.c, msg.b.r, msg.b.c);
         this.refreshTileHighlights();
+        this.flashMismatch(msg.a.r, msg.a.c, msg.b.r, msg.b.c);
         this.updateHUD();
         return;
       }
@@ -1151,11 +1154,27 @@ export class Pikachu2PGame {
     this.views.board(this.board, this.players, this.hintPair, this.selectCell);
   }
 
-  selectCell = (r, c) => {
+  cancelSelection(keyboard = false) {
+    if (this.peerWaiting || this.status !== 'playing') return;
+    if (this.isOnlineActive()) {
+      // Queue behind any selection still in flight, without accidentally selecting another tile.
+      online.send('clear_selection', { keyboard });
+      return;
+    }
+    const player = this.players[1];
+    if (!player.selected) return;
+    player.selected = null;
+    if (!keyboard) player.cursor.visible = false;
+    sound.playDeselect();
+    this.refreshTileHighlights();
+    this.updateHUD();
+  }
+
+  selectCell = (r, c, keyboard = false) => {
     if (this.peerWaiting || this.status !== 'playing') return;
     const playerId = this.isOnlineActive() ? online.myPlayerId : 1;
-    this.players[playerId].cursor = { r, c };
-    if (this.isOnlineActive()) online.send('select_tile', { r, c });
+    this.players[playerId].cursor = { r, c, visible: keyboard };
+    if (this.isOnlineActive()) online.send('select_tile', { r, c, keyboard });
     else this.handleTileSelect(1, r, c);
   };
 
@@ -1164,6 +1183,12 @@ export class Pikachu2PGame {
     if (this.dom.lockOverlay && !this.dom.lockOverlay.classList.contains('hidden')) return;
     if (this.status !== 'playing' && this.status !== 'paused') return;
 
+    const myId = this.isOnlineActive() ? online.myPlayerId : 1;
+    if (e.key === 'Escape' && this.status === 'playing' && this.players[myId].selected) {
+      e.preventDefault();
+      this.cancelSelection(true);
+      return;
+    }
     if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
       e.preventDefault();
       this.togglePause();
@@ -1175,7 +1200,6 @@ export class Pikachu2PGame {
     const key = e.key;
     const lower = key.toLowerCase();
 
-    const myId = this.isOnlineActive() ? online.myPlayerId : 1;
     if (lower === 'w' || key === 'ArrowUp') {
       e.preventDefault();
       this.moveCursor(myId, -1, 0);
@@ -1198,7 +1222,7 @@ export class Pikachu2PGame {
     ) {
       e.preventDefault();
       const { r, c } = this.players[myId].cursor;
-      this.selectCell(r, c);
+      this.selectCell(r, c, true);
     } else if (lower === 'h') {
       e.preventDefault();
       this.useHint();
@@ -1256,12 +1280,11 @@ export class Pikachu2PGame {
     if (path) {
       this.executeMatch(playerId, { r: r1, c: c1 }, { r, c }, path);
     } else {
-      // Mismatch: play error, shake tile, and switch selection to the newly clicked tile
       sound.playError();
-      this.flashMismatch(r1, c1, r, c);
       p.combo = 0;
-      p.selected = { r, c };
+      p.selected = null;
       this.refreshTileHighlights();
+      this.flashMismatch(r1, c1, r, c);
       this.updateHUD();
     }
   }

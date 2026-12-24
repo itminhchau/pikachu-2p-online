@@ -97,6 +97,18 @@ async function run() {
         );
         const cdp = await mobile.context().newCDPSession(mobile);
         const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+        const wrong = await mobile.locator('.tile-btn').evaluateAll(tiles => {
+          const first = tiles[0];
+          return [first, tiles.find(tile => tile.title !== first.title)].map(tile => {
+            const rect = tile.getBoundingClientRect();
+            return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+          });
+        });
+        await touch('touchStart', [wrong[0]]);
+        await touch('touchMove', [wrong[1]]);
+        await touch('touchEnd', []);
+        assert.equal(await mobile.locator('.mismatch-shake').count(), 2);
+        assert.equal(await mobile.locator('.p1-selected, .p1-cursor').count(), 0);
         await touch('touchStart', [points[0]]);
         await touch('touchMove', [points[1]]);
         await touch('touchEnd', []);
@@ -148,15 +160,35 @@ async function run() {
       await p.waitForFunction((n) => document.querySelectorAll('.tile-btn').length === n, count - 2);
     }
     assert.equal(await a.locator('.player-card:visible').count(), 1);
+    async function checkMismatch(page) {
+      await page.evaluate(() => {
+        const tiles = [...document.querySelectorAll('.tile-btn')];
+        tiles[0].click();
+        tiles.find(tile => tile.title !== tiles[0].title).click();
+      });
+      await page.waitForSelector('.mismatch-shake');
+      assert.equal(await page.locator('.p1-selected, .p1-cursor').count(), 0);
+      await page.locator('.tile-btn').nth(2).evaluate(tile => tile.click());
+      await page.waitForSelector('.p1-selected');
+      await page.click('#board-stage', {position: {x: 4, y: 50}});
+      await page.waitForSelector('.p1-selected', {state: 'detached'});
+    }
     assert.equal(await a.locator('.p2-cursor, .cursor-tag:visible').count(), 0);
     await a.keyboard.press('ArrowRight');
     await a.keyboard.press('Enter');
     await a.waitForSelector('.p1-selected[data-c="2"]');
-    await a.keyboard.press('Space');
+    await a.keyboard.press('Escape');
+    assert.equal(await a.locator('.p1-selected, #pause-modal:visible').count(), 0);
+    await a.waitForSelector('.p1-cursor[data-c="2"]');
     await a.keyboard.press('a');
     await a.waitForSelector('.p1-cursor[data-c="1"]');
+    await checkMismatch(a);
     await a.click('#shuffle-btn');
     await match(a);
+    await a.locator('.tile-btn').first().click();
+    const empty = await a.locator('.empty-cell').first().boundingBox();
+    await a.mouse.click(empty.x + empty.width / 2, empty.y + empty.height / 2);
+    assert.equal(await a.locator('.p1-selected').count(), 0);
     await a.evaluate(() => {
       const cells = [...document.querySelectorAll('.board-cell')];
       const rows = Math.max(...cells.map(el => +el.dataset.r)) - 1;
@@ -188,6 +220,12 @@ async function run() {
     await a.click('#start-game-btn');
     await b.waitForSelector('.tile-btn');
     assert.equal(await a.locator('.player-card:visible').count(), 2);
+    await b.locator('.tile-btn').last().click();
+    await a.waitForSelector('.p2-selected');
+    await checkMismatch(a);
+    await b.waitForSelector('.p2-selected');
+    await b.keyboard.press('Escape');
+    await a.waitForSelector('.p2-selected', {state: 'detached'});
     await match(a);
     const board = (p) => p.locator('.board-cell').evaluateAll((cells) => cells.map((el) => el.title));
     assert.deepEqual(await board(a), await board(b));

@@ -309,25 +309,28 @@ function startMatchInRoom(room, levelNum, difficultyKey, mode) {
   startRoomTimer(room);
 }
 
-function handleSelectTile(room, playerId, r, c) {
+function clearSelection(room, playerId, keyboard) {
+  const p = room.players[playerId];
+  if (!p.selected) return;
+  p.selected = null;
+  if (!keyboard) p.cursor.visible = false;
+  broadcast(room, {
+    type: 'selection_update', playerId, selected: null, cursor: p.cursor, action: 'deselect',
+  });
+}
+
+function handleSelectTile(room, playerId, r, c, keyboard) {
   if (room.status !== 'playing') return;
   if (r < 1 || r > room.rows || c < 1 || c > room.cols) return;
   const val = room.board[r]?.[c];
   if (!val) return;
 
   const p = room.players[playerId];
-  p.cursor = { r, c };
+  p.cursor = { r, c, visible: keyboard };
 
   // Deselect if clicking same tile
   if (p.selected && p.selected.r === r && p.selected.c === c) {
-    p.selected = null;
-    broadcast(room, {
-      type: 'selection_update',
-      playerId,
-      selected: null,
-      cursor: p.cursor,
-      action: 'deselect',
-    });
+    clearSelection(room, playerId, keyboard);
     return;
   }
 
@@ -351,7 +354,7 @@ function handleSelectTile(room, playerId, r, c) {
 
   if (!pathPoints) {
     p.combo = 0;
-    p.selected = { r, c };
+    p.selected = null;
     broadcast(room, {
       type: 'match_fail',
       playerId,
@@ -844,8 +847,12 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    if (msg.type === 'clear_selection' && room.status === 'playing') {
+      clearSelection(room, ws.playerId, msg.keyboard === true);
+      return;
+    }
     if (msg.type === 'select_tile') {
-      handleSelectTile(room, ws.playerId, Number(msg.r), Number(msg.c));
+      handleSelectTile(room, ws.playerId, Number(msg.r), Number(msg.c), msg.keyboard === true);
       return;
     }
 

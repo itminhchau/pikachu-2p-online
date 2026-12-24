@@ -1031,10 +1031,11 @@ kbd {
 }
 
 .mismatch-shake {
-  animation: shakeTile 0.28s ease;
+  animation: shakeTile 0.24s ease;
 }
 @keyframes shakeTile {
   0%, 100% { transform: translateX(0); }
+  15%, 75% { box-shadow: inset 0 0 0 3px #ef4444; }
   25% { transform: translateX(-5px); }
   75% { transform: translateX(5px); }
 }
