@@ -878,24 +878,22 @@ kbd {
 }
 
 .tile-btn {
-  background: linear-gradient(180deg, #f1f5f9 0%, #dce5f0 100%);
-  border: 2px solid #cbd5e1;
-  border-bottom: 4px solid #94a3b8;
-  border-radius: 10px;
+  background: #BFC3C9;
+  border: 1.5px solid #969da8;
+  border-radius: 7px;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.1s ease, box-shadow 0.12s ease, filter 0.12s ease, border-color 0.12s ease;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.1s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+  box-shadow: none;
 }
 
 .tile-btn:hover {
-  transform: translateY(-2px) scale(1.04);
-  filter: brightness(1.04);
-  border-color: #ffffff;
+  transform: scale(1.03);
+  border-color: #e2e8f0;
 }
 
 .tile-inner {
@@ -905,21 +903,26 @@ kbd {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 1px;
+  padding: 6%;
   overflow: hidden;
 }
 
 .poke-art-wrap {
-  width: 96%;
-  height: 96%;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
+.board-grid.compact-tiles .tile-inner {
+  padding: 5%;
+}
+
 .board-grid.compact-tiles .poke-art-wrap {
-  width: 96%;
-  height: 96%;
+  width: 100%;
+  height: 100%;
 }
 
 .board-grid.compact-tiles .tile-name {
@@ -927,9 +930,8 @@ kbd {
 }
 
 .board-grid.compact-tiles .tile-btn {
-  border-width: 1.5px;
-  border-bottom-width: 3px;
-  border-radius: 7px;
+  border-width: 1px;
+  border-radius: 6px;
 }
 
 .poke-svg,
@@ -937,9 +939,10 @@ kbd {
 .poke-svg-fallback {
   width: 100%;
   height: 100%;
+  opacity: 1;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.35));
+  filter: saturate(1.12) contrast(1.06) drop-shadow(0 1px 2px rgba(15, 23, 42, 0.38));
 }
 
 .tile-name {
@@ -981,14 +984,20 @@ kbd {
 
 .tile-btn.p1-cursor,
 .empty-cell.p1-cursor {
-  outline: 3px dashed var(--p1-color);
+  outline: 2.5px dashed var(--p1-color);
   outline-offset: -1px;
   z-index: 3;
 }
 .tile-btn.p2-cursor,
 .empty-cell.p2-cursor {
-  box-shadow: inset 0 0 0 3px var(--p2-color), 0 0 12px var(--p2-glow);
+  outline: 2.5px dashed var(--p2-color);
+  outline-offset: -1px;
   z-index: 3;
+}
+.tile-btn.p1-cursor.p2-cursor,
+.empty-cell.p1-cursor.p2-cursor {
+  outline: 2.5px dashed var(--p1-color);
+  box-shadow: 0 0 0 2px var(--p2-color);
 }
 .tile-btn.p1-cursor .p1-tag,
 .tile-btn.p1-selected .p1-tag {
@@ -1000,32 +1009,37 @@ kbd {
 }
 
 .tile-btn.p1-selected {
-  transform: scale(1.06);
-  box-shadow: 0 0 0 3px var(--p1-color), 0 0 18px var(--p1-glow);
+  transform: scale(1.04);
+  border-color: var(--p1-color);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--p1-color), 0 0 10px rgba(250, 204, 21, 0.45);
   z-index: 4;
 }
 .tile-btn.p2-selected {
-  transform: scale(1.06);
-  box-shadow: 0 0 0 3px var(--p2-color), 0 0 18px var(--p2-glow);
+  transform: scale(1.04);
+  border-color: var(--p2-color);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--p2-color), 0 0 10px rgba(56, 189, 248, 0.45);
   z-index: 4;
 }
 .tile-btn.p1-selected.p2-selected {
-  box-shadow: 0 0 0 3px var(--p1-color), 0 0 0 6px var(--p2-color);
+  box-shadow: 0 0 0 2px var(--p1-color), 0 0 0 4px var(--p2-color);
 }
 
 .tile-btn.hint-glow {
+  border-color: #22c55e;
   animation: hintPulse 0.7s infinite alternate;
   z-index: 5;
 }
 
 @keyframes hintPulse {
   from {
-    box-shadow: 0 0 0 3px #22c55e, 0 0 10px rgba(34, 197, 94, 0.6);
+    box-shadow: 0 0 0 2px #22c55e;
     transform: scale(1.02);
   }
   to {
-    box-shadow: 0 0 0 4px #4ade80, 0 0 24px rgba(74, 222, 128, 0.95);
-    transform: scale(1.08);
+    box-shadow: 0 0 0 3px #4ade80, 0 0 12px rgba(74, 222, 128, 0.65);
+    transform: scale(1.05);
   }
 }
 
@@ -1217,13 +1231,14 @@ kbd {
 .pokedex-art {
   width: 56px;
   height: 56px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #ced7e3 0%, #b3bfcf 100%);
-  border: 1px solid #8fa0b5;
+  border-radius: 7px;
+  background: #BFC3C9;
+  border: 1.5px solid #969da8;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  padding: 3px;
 }
 .pokedex-name {
   font-weight: 800;

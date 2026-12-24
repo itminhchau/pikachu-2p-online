@@ -1096,8 +1096,6 @@ class Pikachu2PGame {
 
         const char = CHAR_MAP.get(charId);
         cell.className = 'board-cell tile-btn';
-        cell.style.setProperty('--tile-bg', char.bg);
-        cell.style.setProperty('--tile-accent', char.accent);
         cell.title = `${char.name} (${char.movie})`;
         cell.innerHTML = `
           <div class="tile-inner">
