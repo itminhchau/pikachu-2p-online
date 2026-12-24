@@ -124,18 +124,27 @@ async function sendNtfyAlert(title, message, tags = 'video_game,zap') {
     }
   }
 
-  // 2. Discord Webhook (immune to Render shared-IP limits)
+  // Use a configured origin, never request headers or an admin credential.
   if (DISCORD_WEBHOOK_URL) {
     try {
+      const origin = new URL(process.env.GAME_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL ||
+        'https://pikachu-2p-online.onrender.com').origin;
+      const link = new URL('/admin#lock', origin);
+      const status = gameLocked ? '🔴 Game đang khóa' : '🟢 Game đang mở';
       const res = await fetch(DISCORD_WEBHOOK_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: `**${title}**\n${message}` }),
+        body: JSON.stringify({
+          content: `**${title}**\n${message}\n${status}\n🔒 [Mở trang khóa game](${link})`,
+          allowed_mentions: { parse: [] },
+        }),
         signal: AbortSignal.timeout(8000),
       });
       results.push({ channel: 'discord', ok: res.ok, status: res.status });
-    } catch (err) {
-      results.push({ channel: 'discord', ok: false, status: 0, error: err.message });
+      if (!res.ok) console.warn('Discord notification failed, HTTP', res.status);
+    } catch {
+      console.warn('Discord notification failed. Check webhook and public URL.');
+      results.push({ channel: 'discord', ok: false, status: 0 });
     }
   }
 
@@ -682,7 +691,7 @@ wss.on('connection', (ws, req) => {
       }
     }
     sendNtfyAlert(
-      'Pikachu 2P Online - Nguoi choi moi',
+      'Pikachu 2P Online • Lượt truy cập mới',
       [
         '🎮 Có người vừa vào game Pikachu!',
         `👥 Đang online: ${wss.clients.size} người`,

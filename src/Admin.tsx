@@ -76,17 +76,19 @@ function Admin() {
   async function test() {
     setResult('Đang gửi thử...');
     try {
-      const data = await api<{ ok: boolean; status: number; error?: string }>(key, 'test-ntfy', {});
-      setResult(
-        data.ok
-          ? '✅ Đã gửi thành công (HTTP ' + data.status + ')'
-          : '⚠️ Lỗi ntfy: HTTP ' + data.status + ' ' + (data.error || ''),
+      type Channel = { channel: string; ok: boolean; status: number };
+      const data = await api<{ channels: Channel[] }>(key, 'test-ntfy', {});
+      const results = data.channels.map(({channel, ok, status}) =>
+        `${ok ? '✅' : '⚠️'} ${channel}: ${status ? 'HTTP ' + status : 'Lỗi kết nối'}`
       );
+      if (!data.channels.some(c => c.channel === 'discord')) results.unshift('Discord chưa cấu hình');
+      setResult(results.join(' · '));
     } catch (e) {
       setResult('❌ ' + (e as Error).message);
     }
   }
   const locked = state?.gameLocked;
+  const lockOnly = location.hash === '#lock';
   return (
     <div className="wrap">
       <div className="top-links">
@@ -170,13 +172,15 @@ function Admin() {
               maxLength={200}
               defaultValue={state.lockMessage}
             />
-            <button
+            {lockOnly && locked ? (
+              <p role="status">🔒 Game đã khóa. <a href="/admin">Về trang quản trị</a></p>
+            ) : <button
               id="toggle-lock-btn"
               className={'btn ' + (locked ? 'btn-unlock' : 'btn-lock')}
-              onClick={() => action('lock', { locked: !locked, message: message.current?.value })}
+              onClick={() => action('lock', { locked: lockOnly || !locked, message: message.current?.value })}
             >
               {locked ? '🔓 MỞ KHÓA GAME LẠI' : '🔒 KHÓA GAME NGAY'}
-            </button>
+            </button>}
             <button
               id="test-ntfy-btn"
               className="btn btn-primary"

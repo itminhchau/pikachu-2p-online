@@ -3,12 +3,20 @@ const { spawn } = require('node:child_process');
 const assert = require('node:assert/strict');
 const port = 31874;
 const url = 'http://127.0.0.1:' + port;
+const alerts = [];
+const webhook = require('node:http').createServer(async (req, res) => {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  alerts.push(JSON.parse(body));
+  res.writeHead(204).end();
+}).listen(port + 1, '127.0.0.1');
 const server = spawn(process.execPath, ['server.js'], {
   env: {
     ...process.env,
     DATABASE_URL: '',
     RENDER: '',
-    DISCORD_WEBHOOK_URL: '',
+    DISCORD_WEBHOOK_URL: 'http://127.0.0.1:' + (port + 1),
+    GAME_PUBLIC_URL: url,
     PORT: String(port),
     NTFY_TOPIC: '',
     TELEGRAM_BOT_TOKEN: '',
@@ -69,10 +77,15 @@ async function run() {
     const board = (p) => p.locator('.board-cell').evaluateAll((cells) => cells.map((el) => el.title));
     assert.deepEqual(await board(a), await board(b));
     console.log('Online match passed');
-    const admin = await open('/admin');
+    const notice = alerts[0].content;
+    assert.ok(notice.includes(url + '/admin#lock'));
+    assert.ok(!notice.includes('local-smoke'));
+    const admin = await open('/admin#lock');
     await admin.fill('#admin-key-input', 'local-smoke');
     await admin.click('#login-btn');
     await admin.waitForSelector('.room-item');
+    await admin.click('#test-ntfy-btn');
+    await admin.getByText(/discord: HTTP 204/).waitFor();
     await admin.fill('#lock-msg-input', 'Bảo trì');
     await admin.click('#toggle-lock-btn');
     await a.waitForSelector('#lock-overlay');
@@ -80,6 +93,9 @@ async function run() {
     assert.equal(await a.innerText('#lock-overlay-msg'), 'Bảo trì');
     await b.reload();
     await b.getByText('Bảo trì', { exact: true }).waitFor();
+    await admin.waitForSelector('.status-locked');
+    assert.equal(await admin.locator('#toggle-lock-btn').count(), 0);
+    await admin.click('a[href="/admin"]');
     await admin.waitForSelector('.status-locked');
     await admin.click('#toggle-lock-btn');
     await a.waitForSelector('#lock-overlay', { state: 'hidden' });
@@ -98,4 +114,7 @@ run()
     console.error(e);
     process.exitCode = 1;
   })
-  .finally(() => server.kill());
+  .finally(() => {
+    server.kill();
+    webhook.close();
+  });
