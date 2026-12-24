@@ -24,6 +24,10 @@ const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = __dirname;
 const NTFY_TOPIC = (process.env.NTFY_TOPIC ?? 'pikachu-chau-2026-notify').trim();
 const NTFY_SERVER = (process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
+const NTFY_TOKEN = (process.env.NTFY_TOKEN || '').trim();
+const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const TELEGRAM_CHAT_ID = (process.env.TELEGRAM_CHAT_ID || '').trim();
+const DISCORD_WEBHOOK_URL = (process.env.DISCORD_WEBHOOK_URL || '').trim();
 const VISIT_COOLDOWN_MS = 15 * 1000; // 15s cooldown per tab to prevent rapid F5 spam
 const ADMIN_KEY = (process.env.ADMIN_KEY || 'minhchau2026').trim();
 
@@ -83,31 +87,80 @@ function getVisitorKey(req) {
 }
 
 async function sendNtfyAlert(title, message, tags = 'video_game,zap') {
-  if (!NTFY_TOPIC || typeof fetch !== 'function') return { ok: false, error: 'NTFY_TOPIC empty' };
-  try {
-    const res = await fetch(`${NTFY_SERVER}/${encodeURIComponent(NTFY_TOPIC)}`, {
-      method: 'POST',
-      headers: {
+  if (typeof fetch !== 'function') return { ok: false, error: 'fetch unavailable' };
+  const results = [];
+
+  // 1. Telegram Bot (immune to Render shared-IP limits)
+  if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: `${title}\n${message}` }),
+        signal: AbortSignal.timeout(8000),
+      });
+      results.push({ channel: 'telegram', ok: res.ok, status: res.status });
+    } catch (err) {
+      results.push({ channel: 'telegram', ok: false, status: 0, error: err.message });
+    }
+  }
+
+  // 2. Discord Webhook (immune to Render shared-IP limits)
+  if (DISCORD_WEBHOOK_URL) {
+    try {
+      const res = await fetch(DISCORD_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: `**${title}**\n${message}` }),
+        signal: AbortSignal.timeout(8000),
+      });
+      results.push({ channel: 'discord', ok: res.ok, status: res.status });
+    } catch (err) {
+      results.push({ channel: 'discord', ok: false, status: 0, error: err.message });
+    }
+  }
+
+  // 3. ntfy.sh (use NTFY_TOKEN for dedicated user quota instead of shared Render IP)
+  if (NTFY_TOPIC) {
+    try {
+      const headers = {
         Title: title,
         Tags: tags,
         Priority: 'high',
         'Content-Type': 'text/plain; charset=utf-8',
-      },
-      body: message,
-      signal: AbortSignal.timeout(8000),
-    });
-    lastNtfyInfo = { status: res.status, error: res.ok ? null : await res.text().catch(() => ''), at: new Date().toISOString() };
-    if (!res.ok) {
-      console.warn(`ntfy returned status ${res.status}: ${lastNtfyInfo.error}`);
-      return { ok: false, ...lastNtfyInfo };
+      };
+      if (NTFY_TOKEN) {
+        headers.Authorization = `Bearer ${NTFY_TOKEN}`;
+      }
+      const res = await fetch(`${NTFY_SERVER}/${encodeURIComponent(NTFY_TOPIC)}`, {
+        method: 'POST',
+        headers,
+        body: message,
+        signal: AbortSignal.timeout(8000),
+      });
+      const errText = res.ok ? null : await res.text().catch(() => '');
+      lastNtfyInfo = { status: res.status, error: errText, at: new Date().toISOString() };
+      results.push({ channel: 'ntfy', ok: res.ok, ...lastNtfyInfo });
+      if (!res.ok) {
+        console.warn(`ntfy returned status ${res.status}: ${errText}`);
+      } else {
+        console.log(`[ntfy] notified topic=${NTFY_TOPIC} status=${res.status}`);
+      }
+    } catch (err) {
+      lastNtfyInfo = { status: 0, error: err.message, at: new Date().toISOString() };
+      results.push({ channel: 'ntfy', ok: false, ...lastNtfyInfo });
+      console.warn('ntfy alert failed:', err.message);
     }
-    console.log(`[ntfy] notified topic=${NTFY_TOPIC} status=${res.status}`);
-    return { ok: true, ...lastNtfyInfo };
-  } catch (err) {
-    lastNtfyInfo = { status: 0, error: err.message, at: new Date().toISOString() };
-    console.warn('ntfy alert failed:', err.message);
-    return { ok: false, ...lastNtfyInfo };
   }
+
+  const anyOk = results.some((r) => r.ok);
+  const firstFail = results.find((r) => !r.ok) || {};
+  return {
+    ok: anyOk,
+    status: anyOk ? 200 : firstFail.status || 0,
+    error: anyOk ? null : firstFail.error || 'Chưa cấu hình kênh thông báo',
+    channels: results,
+  };
 }
 
 const MIME_TYPES = {
