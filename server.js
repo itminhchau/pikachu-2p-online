@@ -28,12 +28,19 @@ const VISIT_COOLDOWN_MS = 2 * 60 * 1000; // Avoid spamming phone on rapid F5 ref
 let totalVisits = 0;
 const recentVisitIps = new Map();
 
-function getClientIp(req) {
+function getVisitorKey(req) {
+  try {
+    const parsed = new URL(req?.url || '/', 'http://localhost');
+    const cid = (parsed.searchParams.get('cid') || '').trim();
+    if (cid) return `cid:${cid.slice(0, 64)}`;
+  } catch {
+    // Fallback to IP
+  }
   const fwd = req?.headers?.['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
+    return `ip:${fwd.split(',')[0].trim()}`;
   }
-  return req?.socket?.remoteAddress || 'unknown';
+  return `ip:${req?.socket?.remoteAddress || 'unknown'}`;
 }
 
 async function sendNtfyAlert(title, message, tags = 'video_game,zap') {
@@ -409,12 +416,12 @@ wss.on('connection', (ws, req) => {
   ws.roomCode = null;
   ws.playerId = null;
 
-  const ip = getClientIp(req);
+  const visitorKey = getVisitorKey(req);
   const now = Date.now();
-  const lastSeen = recentVisitIps.get(ip) || 0;
+  const lastSeen = recentVisitIps.get(visitorKey) || 0;
   if (now - lastSeen >= VISIT_COOLDOWN_MS) {
     totalVisits += 1;
-    recentVisitIps.set(ip, now);
+    recentVisitIps.set(visitorKey, now);
     if (recentVisitIps.size > 500) {
       for (const [k, ts] of recentVisitIps.entries()) {
         if (now - ts >= VISIT_COOLDOWN_MS) recentVisitIps.delete(k);

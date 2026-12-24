@@ -19,9 +19,27 @@
       );
     }
 
+    getTabSessionId() {
+      const key = 'pikachu_tab_cid';
+      try {
+        let id = sessionStorage.getItem(key);
+        if (!id) {
+          id =
+            typeof crypto !== 'undefined' && crypto.randomUUID
+              ? crypto.randomUUID()
+              : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+          sessionStorage.setItem(key, id);
+        }
+        return id;
+      } catch {
+        return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      }
+    }
+
     getWsUrl() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      return `${proto}//${location.host}`;
+      const cid = encodeURIComponent(this.getTabSessionId());
+      return `${proto}//${location.host}/?cid=${cid}`;
     }
 
     onMessage(fn) {
