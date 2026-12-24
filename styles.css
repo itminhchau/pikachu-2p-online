@@ -1248,6 +1248,34 @@ kbd {
 }
 
 /* Responsive */
+/* Desktop lobby: paint the glow with the page instead of blurring fixed layers behind scrolling cards. */
+@media (any-hover: hover) and (any-pointer: fine) {
+  body:has(#lobby-screen:not(.hidden)) {
+    background:
+      radial-gradient(circle 400px at 130px 90px, rgb(250 204 21 / 24%), transparent),
+      radial-gradient(circle 430px at calc(100% - 130px) 88%, rgb(56 189 248 / 23%), transparent),
+      radial-gradient(circle 340px at 56% 40%, rgb(168 85 247 / 16%), transparent),
+      radial-gradient(circle at 15% 15%, #1e293b, #0b1120 55%, #050814);
+  }
+  #root:has(> #lobby-screen:not(.hidden)) > .bg-orb {
+    display: none;
+  }
+  .lobby-panel {
+    backdrop-filter: none;
+    background: rgb(15 23 42 / 92%);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+  }
+  .lobby-screen :is(.mode-card, .diff-card, .level-card) {
+    transition: none;
+  }
+  .lobby-screen :is(.diff-card, .level-card):hover {
+    transform: none;
+  }
+  .lobby-screen .btn {
+    transition-property: transform, opacity;
+  }
+}
+
 @media (max-width: 960px) {
   .difficulty-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
