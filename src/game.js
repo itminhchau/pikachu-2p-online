@@ -121,6 +121,9 @@ class Pikachu2PGame {
     this.renderPokedex();
     this.showScreen('lobby');
     this.checkInviteQueryParam();
+    if (online.canUseOnline()) {
+      online.connect().catch(() => {});
+    }
   }
 
   checkInviteQueryParam() {
@@ -165,6 +168,7 @@ class Pikachu2PGame {
       levelGrid: $('level-grid'),
       unlockAllBtn: $('unlock-all-btn'),
       openPokedexBtn: $('open-pokedex-btn'),
+      livePresencePill: $('live-presence-pill'),
       startGameBtn: $('start-game-btn'),
 
       // Modals
@@ -481,6 +485,14 @@ class Pikachu2PGame {
     });
 
     online.onMessage((msg) => {
+      if (msg.type === 'presence_update') {
+        if (this.dom.livePresencePill) {
+          this.dom.livePresencePill.classList.remove('hidden');
+          this.dom.livePresencePill.textContent = `🟢 Đang online: ${msg.onlineCount} người • ${msg.activeRooms} phòng`;
+        }
+        return;
+      }
+
       if (msg.type === 'room_error') {
         this.setOnlineBanner(msg.message, true);
         return;

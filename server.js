@@ -21,6 +21,42 @@ const {
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = __dirname;
+const NTFY_TOPIC = (process.env.NTFY_TOPIC ?? 'pikachu-chau-2026-notify').trim();
+const NTFY_SERVER = (process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
+const VISIT_COOLDOWN_MS = 2 * 60 * 1000; // Avoid spamming phone on rapid F5 refreshes
+
+let totalVisits = 0;
+const recentVisitIps = new Map();
+
+function getClientIp(req) {
+  const fwd = req?.headers?.['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req?.socket?.remoteAddress || 'unknown';
+}
+
+async function sendNtfyAlert(title, message, tags = 'video_game,zap') {
+  if (!NTFY_TOPIC || typeof fetch !== 'function') return;
+  try {
+    const res = await fetch(`${NTFY_SERVER}/${encodeURIComponent(NTFY_TOPIC)}`, {
+      method: 'POST',
+      headers: {
+        Title: title,
+        Tags: tags,
+        Priority: 'default',
+        'Content-Type': 'text/plain; charset=utf-8',
+      },
+      body: message,
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) {
+      console.warn(`ntfy returned status ${res.status}`);
+    }
+  } catch (err) {
+    console.warn('ntfy alert failed:', err.message);
+  }
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -321,7 +357,14 @@ const server = http.createServer((req, res) => {
 
   if (reqPath === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, activeRooms: rooms.size }));
+    res.end(
+      JSON.stringify({
+        ok: true,
+        onlineCount: wss.clients.size,
+        activeRooms: rooms.size,
+        totalVisits,
+      })
+    );
     return;
   }
 
@@ -349,10 +392,45 @@ const server = http.createServer((req, res) => {
 // WebSocket Server
 const wss = new WebSocketServer({ server });
 
-wss.on('connection', (ws) => {
+function broadcastPresence() {
+  const payload = JSON.stringify({
+    type: 'presence_update',
+    onlineCount: wss.clients.size,
+    activeRooms: rooms.size,
+    totalVisits,
+  });
+  wss.clients.forEach((client) => {
+    if (client.readyState === 1) client.send(payload);
+  });
+}
+
+wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.roomCode = null;
   ws.playerId = null;
+
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const lastSeen = recentVisitIps.get(ip) || 0;
+  if (now - lastSeen >= VISIT_COOLDOWN_MS) {
+    totalVisits += 1;
+    recentVisitIps.set(ip, now);
+    if (recentVisitIps.size > 500) {
+      for (const [k, ts] of recentVisitIps.entries()) {
+        if (now - ts >= VISIT_COOLDOWN_MS) recentVisitIps.delete(k);
+      }
+    }
+    sendNtfyAlert(
+      'Pikachu 2P Online - Nguoi choi moi',
+      [
+        '🎮 Có người vừa vào game Pikachu!',
+        `👥 Đang online: ${wss.clients.size} người`,
+        `🏠 Phòng đang mở: ${rooms.size}`,
+        `📊 Tổng lượt truy cập: ${totalVisits}`,
+      ].join('\n')
+    );
+  }
+  broadcastPresence();
 
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -403,6 +481,7 @@ wss.on('connection', (ws) => {
         hasGuest: false,
         settings: room.settings,
       });
+      broadcastPresence();
       return;
     }
 
@@ -565,6 +644,7 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     leaveCurrentRoom(ws);
+    broadcastPresence();
   });
 });
 
