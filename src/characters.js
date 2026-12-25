@@ -688,7 +688,7 @@
   function getCharacterHTML(char, artMode = 'official') {
     const svgMarkup = buildFallbackSvg(char);
     if (artMode === 'official' && char.pokeId) {
-      const url = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${char.pokeId}.png`;
+      const url = artworkUrl(char);
       return `
         <div class="poke-art-wrap">
           <img class="poke-img" src="${url}" alt="${char.name}" loading="lazy"
@@ -700,6 +700,12 @@
     return `<div class="poke-art-wrap">${svgMarkup}</div>`;
   }
 
+  function artworkUrl(char) {
+    return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${char.pokeId}.png`;
+  }
+
+  App.artworkUrl = artworkUrl;
+  App.buildFallbackSvg = buildFallbackSvg;
   App.CHARACTERS = CHARACTERS;
   App.getCharacterHTML = getCharacterHTML;
 })(typeof window !== 'undefined' ? window : globalThis);

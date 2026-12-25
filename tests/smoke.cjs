@@ -31,7 +31,10 @@ async function run() {
   try {
     const errors = [];
     async function open(path = '', width = 1280) {
-      const p = await browser.newPage({ viewport: { width, height: 850 } });
+      const p = await browser.newPage({
+        viewport: { width, height: 850 },
+        deviceScaleFactor: width < 600 ? 2 : 1,
+      });
       p.setDefaultTimeout(4500);
       p.on('pageerror', (e) => {
         errors.push(e.message);
@@ -40,6 +43,26 @@ async function run() {
       await p.route('https://**/*', (route) => route.abort());
       await p.goto(url + path);
       return p;
+    }
+    // Requests for remote art are blocked above, so the fallback canvas is readable.
+    async function checkCanvas(page) {
+      const valid = await page.evaluate(() => {
+        const canvas = document.querySelector('#tile-canvas');
+        const box = canvas.getBoundingClientRect();
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        const cells = document.querySelectorAll('#board-grid .board-cell:not(.border-cell)');
+        return (
+          cells.length > 0 &&
+          !document.querySelector('#board-grid img, #board-grid svg') &&
+          [...cells].every((cell) => {
+            const rect = cell.getBoundingClientRect();
+            const x = Math.floor(((rect.x + rect.width / 2 - box.x) * canvas.width) / box.width);
+            const y = Math.floor(((rect.y + rect.height / 2 - box.y) * canvas.height) / box.height);
+            return pixels[(y * canvas.width + x) * 4 + 3] > 0 === !!cell.title;
+          })
+        );
+      });
+      assert.ok(valid, 'Canvas must align with occupied and empty hit targets');
     }
     const mobile = await open('', 390);
     await mobile.waitForSelector('#lock-overlay', { state: 'hidden' });
@@ -85,6 +108,7 @@ async function run() {
         });
         console.log(level, width, dims);
         assert.ok(dims.fits);
+        await checkCanvas(mobile);
       }
       if (level === 1) {
         await mobile.click('#hint-btn');
@@ -97,11 +121,11 @@ async function run() {
         );
         const cdp = await mobile.context().newCDPSession(mobile);
         const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
-        const wrong = await mobile.locator('.tile-btn').evaluateAll(tiles => {
+        const wrong = await mobile.locator('.tile-btn').evaluateAll((tiles) => {
           const first = tiles[0];
-          return [first, tiles.find(tile => tile.title !== first.title)].map(tile => {
+          return [first, tiles.find((tile) => tile.title !== first.title)].map((tile) => {
             const rect = tile.getBoundingClientRect();
-            return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
           });
         });
         await touch('touchStart', [wrong[0]]);
@@ -164,14 +188,17 @@ async function run() {
       await page.evaluate(() => {
         const tiles = [...document.querySelectorAll('.tile-btn')];
         tiles[0].click();
-        tiles.find(tile => tile.title !== tiles[0].title).click();
+        tiles.find((tile) => tile.title !== tiles[0].title).click();
       });
       await page.waitForSelector('.mismatch-shake');
       assert.equal(await page.locator('.p1-selected, .p1-cursor').count(), 0);
-      await page.locator('.tile-btn').nth(2).evaluate(tile => tile.click());
+      await page
+        .locator('.tile-btn')
+        .nth(2)
+        .evaluate((tile) => tile.click());
       await page.waitForSelector('.p1-selected');
-      await page.click('#board-stage', {position: {x: 4, y: 50}});
-      await page.waitForSelector('.p1-selected', {state: 'detached'});
+      await page.click('#board-stage', { position: { x: 4, y: 50 } });
+      await page.waitForSelector('.p1-selected', { state: 'detached' });
     }
     assert.equal(await a.locator('.p2-cursor, .cursor-tag:visible').count(), 0);
     await a.keyboard.press('ArrowRight');
@@ -185,15 +212,16 @@ async function run() {
     await checkMismatch(a);
     await a.click('#shuffle-btn');
     await match(a);
+    await checkCanvas(a);
     await a.locator('.tile-btn').first().click();
     const empty = await a.locator('.empty-cell').first().boundingBox();
     await a.mouse.click(empty.x + empty.width / 2, empty.y + empty.height / 2);
     assert.equal(await a.locator('.p1-selected').count(), 0);
     await a.evaluate(() => {
       const cells = [...document.querySelectorAll('.board-cell')];
-      const rows = Math.max(...cells.map(el => +el.dataset.r)) - 1;
-      const cols = Math.max(...cells.map(el => +el.dataset.c)) - 1;
-      for (let i = 0; i < rows * cols / 2; i++) {
+      const rows = Math.max(...cells.map((el) => +el.dataset.r)) - 1;
+      const cols = Math.max(...cells.map((el) => +el.dataset.c)) - 1;
+      for (let i = 0; i < (rows * cols) / 2; i++) {
         const board = Array.from({ length: rows + 2 }, () => Array(cols + 2).fill(null));
         for (const el of cells) board[el.dataset.r][el.dataset.c] = el.title || null;
         const pair = window.PikachuApp.findValidPair(board, rows, cols);
@@ -225,10 +253,12 @@ async function run() {
     await checkMismatch(a);
     await b.waitForSelector('.p2-selected');
     await b.keyboard.press('Escape');
-    await a.waitForSelector('.p2-selected', {state: 'detached'});
+    await a.waitForSelector('.p2-selected', { state: 'detached' });
     await match(a);
     const board = (p) => p.locator('.board-cell').evaluateAll((cells) => cells.map((el) => el.title));
     assert.deepEqual(await board(a), await board(b));
+    await checkCanvas(a);
+    await checkCanvas(b);
     const before = await board(a);
     await a.click('#pause-btn');
     await b.waitForSelector('#pause-modal');

@@ -845,6 +845,20 @@ kbd {
   min-height: 360px;
 }
 
+.board-surface {
+  position: relative;
+  flex: none;
+  isolation: isolate;
+}
+#tile-canvas,
+.lightning-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .board-grid {
   --tile-size: 54px;
   display: grid;
@@ -865,8 +879,7 @@ kbd {
 }
 
 .tile-btn {
-  background: #BFC3C9;
-  border: 1.5px solid #969da8;
+  border: 1.5px solid transparent;
   border-radius: 7px;
   cursor: pointer;
   touch-action: manipulation;
@@ -883,17 +896,6 @@ kbd {
   border-color: #e2e8f0;
 }
 
-.tile-inner {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 6%;
-  overflow: hidden;
-}
-
 .poke-art-wrap {
   width: 100%;
   height: 100%;
@@ -901,19 +903,6 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.board-grid.compact-tiles .tile-inner {
-  padding: 5%;
-}
-
-.board-grid.compact-tiles .poke-art-wrap {
-  width: 100%;
-  height: 100%;
-}
-
-.board-grid.compact-tiles .tile-name {
-  display: none;
 }
 
 .board-grid.compact-tiles .tile-btn {
@@ -932,21 +921,9 @@ kbd {
   filter: saturate(1.12) contrast(1.06) drop-shadow(0 1px 2px rgba(15, 23, 42, 0.38));
 }
 
-.tile-name {
-  font-size: clamp(8px, calc(var(--tile-size) * 0.16), 11px);
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1.05;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 96%;
-  margin-top: 1px;
-}
-
 /* Player Cursors & Selections */
-.cursor-tag {
-  display: none;
+.game-screen:not(.solo) .tile-btn:is(.p1-cursor, .p1-selected)::before,
+.game-screen:not(.solo) .tile-btn:is(.p2-cursor, .p2-selected)::after {
   position: absolute;
   font-size: 9px;
   font-weight: 900;
@@ -956,13 +933,15 @@ kbd {
   pointer-events: none;
   z-index: 4;
 }
-.p1-tag {
+.game-screen:not(.solo) .tile-btn:is(.p1-cursor, .p1-selected)::before {
+  content: 'P1';
   top: -5px;
   left: -4px;
   background: var(--p1-color);
   color: #111827;
 }
-.p2-tag {
+.game-screen:not(.solo) .tile-btn:is(.p2-cursor, .p2-selected)::after {
+  content: 'P2';
   bottom: -5px;
   right: -4px;
   background: var(--p2-color);
@@ -986,13 +965,9 @@ kbd {
   outline: 2.5px dashed var(--p1-color);
   box-shadow: 0 0 0 2px var(--p2-color);
 }
-.tile-btn.p1-cursor .p1-tag,
-.tile-btn.p1-selected .p1-tag {
-  display: block;
-}
-.tile-btn.p2-cursor .p2-tag,
-.tile-btn.p2-selected .p2-tag {
-  display: block;
+.tile-btn.pending-selection {
+  outline: 2px solid var(--pending-color);
+  background: rgb(255 255 255 / 16%);
 }
 
 .tile-btn.p1-selected {
@@ -1432,10 +1407,7 @@ kbd {
     gap: 2px;
   }
 
-  .cursor-tag {
-    font-size: 7px;
-    padding: 0 3px;
-  }
+
 
   .modal-card {
     padding: 16px;

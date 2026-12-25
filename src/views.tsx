@@ -25,10 +25,7 @@ declare global {
 }
 const { CHARACTERS, DIFFICULTIES, LEVELS, SHIFT_LABELS, getCharacterHTML, getLevelConfig } =
   window.PikachuApp;
-const characters = new Map(CHARACTERS.map((c) => [c.id, c]));
-
-// Publish only the changed region. Canvas measurements need the updated DOM immediately.
-type Region = 'difficulty' | 'level' | 'board';
+type Region = 'difficulty' | 'level';
 const snapshots = new Map<Region, ReactNode>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -111,42 +108,6 @@ function Levels({ difficulty, current, max, guest, stars, select }: LevelProps) 
     );
   });
 }
-type Point = { r: number; c: number };
-type Player = { cursor: Point & { visible?: boolean }; selected: Point | null };
-type Select = (r: number, c: number) => void;
-const Tile = memo(function Tile({
-  r,
-  c,
-  id,
-  classes,
-  multiplayer,
-  select,
-}: Point & { id: string | null; classes: string; multiplayer: boolean; select: Select }) {
-  const char = id && characters.get(id);
-  return (
-    <div
-      data-r={r}
-      data-c={c}
-      className={classes}
-      title={char ? char.name + ' (' + char.movie + ')' : undefined}
-      onClick={char ? () => select(r, c) : undefined}
-    >
-      {char && (
-        <>
-          <div className="tile-inner">
-            <Art char={char} />
-          </div>
-          {multiplayer && (
-            <>
-              <span className="cursor-tag p1-tag">P1</span>
-              <span className="cursor-tag p2-tag">P2</span>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-});
 export const views = {
   difficulty(active: string, guest: boolean, select: (id: string) => void) {
     publish(
@@ -174,31 +135,5 @@ export const views = {
   },
   level(props: LevelProps) {
     publish('level', <Levels {...props} />);
-  },
-  board(
-    board: (string | null)[][],
-    players: Record<number, Player>,
-    hint: { a: Point; b: Point } | null,
-    select: Select,
-  ) {
-    const playerIds = Object.keys(players).map(Number);
-    publish(
-      'board',
-      board.flatMap((row, r) =>
-        row.map((id, c) => {
-          const at = (p?: Point | null) => p?.r === r && p.c === c;
-          const border = !r || !c || r === board.length - 1 || c === row.length - 1;
-          let classes = 'board-cell ' + (border ? 'border-cell' : id ? 'tile-btn' : 'empty-cell');
-          if (!border) {
-            for (const n of playerIds) {
-              if (players[n].cursor.visible !== false && at(players[n].cursor)) classes += ' p' + n + '-cursor';
-              if (at(players[n].selected)) classes += ' p' + n + '-selected';
-            }
-            if (at(hint?.a) || at(hint?.b)) classes += ' hint-glow';
-          }
-          return <Tile key={r + '-' + c} r={r} c={c} id={id} classes={classes} multiplayer={playerIds.length > 1} select={select} />;
-        }),
-      ),
-    );
   },
 };

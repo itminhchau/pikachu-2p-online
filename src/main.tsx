@@ -310,11 +310,12 @@ function GameScreen() {
 
       <div id="board-stage" className="board-stage">
         <div id="toast-banner" className="toast-banner"></div>
-        <div id="board-grid" className="board-grid" role="grid" aria-label="Bảng nối hình">
-          <View name="board" />
+        <div className="board-surface">
+          <canvas id="tile-canvas" aria-hidden="true" />
+          <div id="board-grid" className="board-grid" role="grid" aria-label="Bảng nối hình" />
+          <canvas id="lightning-canvas" className="lightning-canvas" aria-hidden="true" />
+          <div id="floating-layer" className="floating-layer" />
         </div>
-        <canvas id="lightning-canvas" className="lightning-canvas"></canvas>
-        <div id="floating-layer" className="floating-layer"></div>
       </div>
     </section>
   );

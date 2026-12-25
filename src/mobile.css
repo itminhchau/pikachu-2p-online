@@ -6,10 +6,6 @@
 .board-grid {
   touch-action: none;
 }
-.board-grid img {
-  -webkit-user-drag: none;
-  pointer-events: none;
-}
 #mobile-level {
   display: none;
 }
@@ -174,7 +170,8 @@ body:has(.compact:not(.hidden)) {
 .compact .tile-btn:active {
   transform: scale(0.94);
 }
-.compact .cursor-tag {
+.game-screen.compact:not(.solo) .tile-btn:is(.p1-cursor, .p1-selected)::before,
+.game-screen.compact:not(.solo) .tile-btn:is(.p2-cursor, .p2-selected)::after {
   font-size: 7px;
   padding: 0 2px;
 }
@@ -191,9 +188,6 @@ body:has(.compact:not(.hidden)) {
 }
 .compact .tile-btn {
   -webkit-touch-callout: none;
-}
-.compact .tile-btn .tile-inner {
-  pointer-events: none;
 }
 .compact .topbar-right {
   grid-area: tools;

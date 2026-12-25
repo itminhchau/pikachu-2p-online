@@ -1,5 +1,5 @@
-
-  const {
+import { CanvasBoard } from './board.js';
+const {
     CHARACTERS,
     LEVELS,
     getLevelConfig,
@@ -119,6 +119,7 @@ export class Pikachu2PGame {
 
   init() {
     this.cacheDOM();
+    this.surface = new CanvasBoard(this.dom.boardGrid, document.getElementById('tile-canvas'), this.selectCell);
     this.bindEvents();
     this.bindOnlineEvents();
     this.renderLobby();
@@ -514,7 +515,10 @@ export class Pikachu2PGame {
 
   showScreen(screenName) {
     this.dom.lobbyScreen.classList.toggle('hidden', screenName !== 'lobby');
-    if (screenName === 'game') window.scrollTo(0, 0);
+    if (screenName === 'game') {
+      this.layoutPending = true;
+      window.scrollTo(0, 0);
+    }
     else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.dom.gameScreen.classList.toggle('hidden', screenName !== 'game');
   }
@@ -682,6 +686,9 @@ export class Pikachu2PGame {
         return;
       }
 
+      if (msg.playerId === online.myPlayerId && ['selection_update', 'match_fail', 'match_ok'].includes(msg.type)) {
+        this.surface.clearPreview();
+      }
       if (msg.type === 'selection_update') {
         const p = this.players[msg.playerId];
         if (p) {
@@ -853,7 +860,6 @@ export class Pikachu2PGame {
     this.updateHUD();
     this.updateAudioButtons();
     this.renderBoard();
-    requestAnimationFrame(() => this.syncCanvasSize());
     this.showToast(
       `🌐 Phòng ${online.roomCode} • Bạn là P${online.myPlayerId}! ${this.config.name}`,
       3600
@@ -978,7 +984,6 @@ export class Pikachu2PGame {
     this.updateAudioButtons();
     this.renderBoard();
 
-    requestAnimationFrame(() => this.syncCanvasSize());
     this.showToast(`Ải ${this.config.level}: ${this.config.name} — ${this.config.story}`, 4200);
 
     this.startTimer();
@@ -1106,14 +1111,16 @@ export class Pikachu2PGame {
     this.updateTimerUI();
   }
 
-  /**
-   * Renders the padded grid: (rows + 2) x (cols + 2) where border ring cells are transparent placeholders
-   * so lightning bolts along the outer edge align with exact grid coordinates.
-   */
   renderBoard() {
-    this.computeTileSize();
+    const surface = this.surface;
+    surface.clearPreview();
+    surface.board = this.board;
+    if (surface.rows !== this.rows || surface.cols !== this.cols || this.layoutPending) {
+      this.layoutPending = false;
+      this.layout();
+    }
+    surface.draw();
     this.refreshTileHighlights();
-    requestAnimationFrame(() => this.syncCanvasSize());
   }
 
   computeTileSize() {
@@ -1138,6 +1145,7 @@ export class Pikachu2PGame {
     grid.style.gap = gap + 'px';
     grid.style.setProperty('--tile-size', size + 'px');
     grid.classList.toggle('compact-tiles', size <= 38);
+    this.surface.resize(this.rows, this.cols, size, gap, rim, this.transposed);
     const shifts = {down:'right', up:'left', left:'up', right:'down',
       convergeX:'convergeY', convergeY:'convergeX', divergeX:'divergeY', divergeY:'divergeX'};
     const mapped = this.transposed ? shifts[this.config.shift] : null;
@@ -1151,7 +1159,7 @@ export class Pikachu2PGame {
 
   refreshTileHighlights() {
     if (!this.board.length) return;
-    this.views.board(this.board, this.players, this.hintPair, this.selectCell);
+    this.surface.highlight(this.players, this.hintPair);
   }
 
   cancelSelection(keyboard = false) {
@@ -1174,8 +1182,11 @@ export class Pikachu2PGame {
     if (this.peerWaiting || this.status !== 'playing') return;
     const playerId = this.isOnlineActive() ? online.myPlayerId : 1;
     this.players[playerId].cursor = { r, c, visible: keyboard };
-    if (this.isOnlineActive()) online.send('select_tile', { r, c, keyboard });
-    else this.handleTileSelect(1, r, c);
+    if (this.isOnlineActive()) {
+      // Show immediate input feedback; only the server changes the board and score.
+      this.surface.preview(r, c, playerId);
+      online.send('select_tile', { r, c, keyboard });
+    } else this.handleTileSelect(1, r, c);
   };
 
   handleKeyDown(e) {
@@ -1542,39 +1553,29 @@ export class Pikachu2PGame {
   }
 
   spawnFloatingText(r, c, text, playerId) {
-    const cell = this.getCellElement(r, c);
-    const stageRect = this.dom.boardStage.getBoundingClientRect();
-    if (!cell) return;
-    const cellRect = cell.getBoundingClientRect();
-
+    const {x, y} = this.surface.center(r, c);
     const span = document.createElement('div');
     span.className = `float-pop p${playerId}`;
     span.textContent = text;
-    span.style.left = `${cellRect.left - stageRect.left + cellRect.width / 2}px`;
-    span.style.top = `${cellRect.top - stageRect.top + 8}px`;
+    span.style.left = `${x}px`;
+    span.style.top = `${y - this.surface.size / 2 + 8}px`;
 
     this.dom.floatingLayer.appendChild(span);
     setTimeout(() => span.remove(), 950);
   }
 
   syncCanvasSize() {
-    const gridRect = this.dom.boardGrid.getBoundingClientRect();
-    const stageRect = this.dom.boardStage.getBoundingClientRect();
     const canvas = this.dom.lightningCanvas;
-    canvas.width = Math.max(1, Math.round(gridRect.width));
-    canvas.height = Math.max(1, Math.round(gridRect.height));
-    canvas.style.left = `${Math.round(gridRect.left - stageRect.left)}px`;
-    canvas.style.top = `${Math.round(gridRect.top - stageRect.top)}px`;
+    const {width, height} = this.surface;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+      this.activeBolts = [];
+    }
   }
 
   spawnLightningBolt(path, playerId) {
-    this.syncCanvasSize();
-    const gridRect = this.dom.boardGrid.getBoundingClientRect();
-    const points = path.map(({r, c}) => {
-      const rect = this.getCellElement(r, c).getBoundingClientRect();
-      return { x: rect.left - gridRect.left + rect.width / 2, y: rect.top - gridRect.top + rect.height / 2 };
-    });
-
+    const points = path.map(({r, c}) => this.surface.center(r, c));
     this.activeBolts.push({
       points,
       color: playerId === 1 ? '#FACC15' : '#38BDF8',
