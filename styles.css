@@ -965,11 +965,6 @@ kbd {
   outline: 2.5px dashed var(--p1-color);
   box-shadow: 0 0 0 2px var(--p2-color);
 }
-.tile-btn.pending-selection {
-  outline: 2px solid var(--pending-color);
-  background: rgb(255 255 255 / 16%);
-}
-
 .tile-btn.p1-selected {
   transform: scale(1.04);
   border-color: var(--p1-color);

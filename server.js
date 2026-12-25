@@ -230,6 +230,8 @@ function waitingForPlayer(room) {
 function snapshot(room) {
   return {
     type: 'game_started',
+    roundId: room.roundId,
+    moveCount: room.moveCount,
     settings: room.settings,
     board: room.board,
     rows: room.rows,
@@ -297,6 +299,7 @@ function startMatchInRoom(room, levelNum, difficultyKey, mode) {
   room.timeLeft = config.totalTime;
   room.hintsLeft = config.difficulty.hints;
   room.shufflesLeft = config.difficulty.shuffles;
+  room.roundId = crypto.randomUUID();
   room.moveCount = 0;
   room.status = 'playing';
   room.players = {
@@ -309,17 +312,17 @@ function startMatchInRoom(room, levelNum, difficultyKey, mode) {
   startRoomTimer(room);
 }
 
-function clearSelection(room, playerId, keyboard) {
+function clearSelection(room, playerId, keyboard, inputId) {
   const p = room.players[playerId];
   if (!p.selected) return;
   p.selected = null;
   if (!keyboard) p.cursor.visible = false;
   broadcast(room, {
-    type: 'selection_update', playerId, selected: null, cursor: p.cursor, action: 'deselect',
+    type: 'selection_update', playerId, inputId, selected: null, cursor: p.cursor, action: 'deselect',
   });
 }
 
-function handleSelectTile(room, playerId, r, c, keyboard) {
+function handleSelectTile(room, playerId, r, c, keyboard, inputId) {
   if (room.status !== 'playing') return;
   if (r < 1 || r > room.rows || c < 1 || c > room.cols) return;
   const val = room.board[r]?.[c];
@@ -330,7 +333,7 @@ function handleSelectTile(room, playerId, r, c, keyboard) {
 
   // Deselect if clicking same tile
   if (p.selected && p.selected.r === r && p.selected.c === c) {
-    clearSelection(room, playerId, keyboard);
+    clearSelection(room, playerId, keyboard, inputId);
     return;
   }
 
@@ -339,6 +342,7 @@ function handleSelectTile(room, playerId, r, c, keyboard) {
     p.selected = { r, c };
     broadcast(room, {
       type: 'selection_update',
+      inputId,
       playerId,
       selected: p.selected,
       cursor: p.cursor,
@@ -357,6 +361,7 @@ function handleSelectTile(room, playerId, r, c, keyboard) {
     p.selected = null;
     broadcast(room, {
       type: 'match_fail',
+      inputId,
       playerId,
       a: { r: r1, c: c1 },
       b: { r, c },
@@ -394,19 +399,14 @@ function handleSelectTile(room, playerId, r, c, keyboard) {
 
   const otherId = playerId === 1 ? 2 : 1;
   const other = room.players[otherId];
-  if (
-    other.selected &&
-    ((other.selected.r === a.r && other.selected.c === a.c) ||
-      (other.selected.r === b.r && other.selected.c === b.c))
-  ) {
-    other.selected = null;
-  }
-
+  const held = other.selected;
+  const heldId = held && room.board[held.r][held.c];
   const shiftMode = room.config.shift;
   if (shiftMode !== 'static') {
     applyBoardShift(room.board, room.rows, room.cols, shiftMode, room.moveCount);
-    if (other.selected) other.selected = null;
   }
+  // A shift in a different column should not interrupt the other player.
+  if (held && (!heldId || room.board[held.r][held.c] !== heldId)) other.selected = null;
   room.moveCount += 1;
 
   const remaining = countRemainingTiles(room.board, room.rows, room.cols);
@@ -432,6 +432,7 @@ function handleSelectTile(room, playerId, r, c, keyboard) {
 
     broadcast(room, {
       type: 'match_ok',
+      inputId,
       playerId,
       a,
       b,
@@ -464,11 +465,13 @@ function handleSelectTile(room, playerId, r, c, keyboard) {
   let autoShuffled = false;
   if (!findValidPair(room.board, room.rows, room.cols)) {
     shuffleRemainingBoard(room.board, room.rows, room.cols);
+    other.selected = null;
     autoShuffled = true;
   }
 
   broadcast(room, {
     type: 'match_ok',
+    inputId,
     playerId,
     a,
     b,
@@ -720,6 +723,32 @@ wss.on('connection', (ws, req) => {
 
     if (!msg) return;
     if (msg.type === 'resume_room') return resumeRoom(ws, msg);
+    // Ordered input acknowledgements let the client replay only unconfirmed clicks.
+    if (Number.isSafeInteger(msg.inputId) && ['select_tile', 'clear_selection'].includes(msg.type)) {
+      const room = rooms.get(ws.roomCode);
+      if (!room || msg.roundId !== room.roundId) return;
+      const player = room.players[ws.playerId];
+      const reject = () => sendJSON(ws, {
+        type: 'input_sync', inputId: msg.inputId, playerId: ws.playerId,
+        board: room.board, players: serializePlayers(room), moveCount: room.moveCount,
+      });
+      if (gameLocked || waitingForPlayer(room) || room.status !== 'playing') return reject();
+      if (msg.type === 'clear_selection') {
+        if (!player.selected) return reject();
+        return clearSelection(room, ws.playerId, msg.keyboard === true, msg.inputId);
+      }
+      const {r, c, from, tile} = msg;
+      const valid = Number.isInteger(r) && Number.isInteger(c) && r > 0 && c > 0 &&
+        r <= room.rows && c <= room.cols && tile && room.board[r][c] === tile;
+      const held = player.selected;
+      if (!valid || (from && (!held || held.r !== from.r || held.c !== from.c ||
+          room.board[held.r][held.c] !== from.tile))) {
+        if (held) clearSelection(room, ws.playerId, msg.keyboard === true);
+        return reject();
+      }
+      if (!from) player.selected = null;
+      return handleSelectTile(room, ws.playerId, r, c, msg.keyboard === true, msg.inputId);
+    }
     if (gameLocked && msg.type !== 'leave_room') {
       sendJSON(ws, {
         type: 'lock_state',

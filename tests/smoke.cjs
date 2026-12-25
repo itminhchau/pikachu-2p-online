@@ -254,7 +254,23 @@ async function run() {
     await b.waitForSelector('.p2-selected');
     await b.keyboard.press('Escape');
     await a.waitForSelector('.p2-selected', { state: 'detached' });
+    // Hold both clicks until the local board has already responded.
+    const initialCount = await b.locator('.tile-btn').count();
+    await a.evaluate(() => {
+      const ws = window.PikachuApp.online.ws;
+      const send = ws.send.bind(ws);
+      const queue = [];
+      ws.send = data => JSON.parse(data).type === 'select_tile' ? queue.push(data) : send(data);
+      window.releaseClicks = () => {
+        ws.send = send;
+        queue.forEach(send);
+        return queue.length;
+      };
+    });
     await match(a);
+    assert.equal(await b.locator('.tile-btn').count(), initialCount);
+    assert.equal(await a.evaluate(() => window.releaseClicks()), 2);
+    await b.waitForFunction(n => document.querySelectorAll('.tile-btn').length === n, initialCount - 2);
     const board = (p) => p.locator('.board-cell').evaluateAll((cells) => cells.map((el) => el.title));
     assert.deepEqual(await board(a), await board(b));
     await checkCanvas(a);

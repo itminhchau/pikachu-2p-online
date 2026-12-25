@@ -170,20 +170,6 @@ export class CanvasBoard {
     }
   }
 
-  clearPreview() {
-    clearTimeout(this.previewTimer);
-    this.pending?.classList.remove('pending-selection');
-    this.pending = null;
-  }
-
-  preview(r, c, playerId) {
-    this.clearPreview();
-    this.pending = this.cells[r * (this.cols + 2) + c];
-    this.pending.style.setProperty('--pending-color', playerId === 1 ? '#facc15' : '#38bdf8');
-    this.pending.classList.add('pending-selection');
-    this.previewTimer = setTimeout(() => this.clearPreview(), 400);
-  }
-
   highlight(players, hint) {
     const next = new Map();
     const mark = (point, name) => {

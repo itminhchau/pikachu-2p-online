@@ -1,3 +1,4 @@
+import { OnlineBoard } from './online-board.js';
 import { CanvasBoard } from './board.js';
 const {
     CHARACTERS,
@@ -686,50 +687,43 @@ export class Pikachu2PGame {
         return;
       }
 
-      if (msg.playerId === online.myPlayerId && ['selection_update', 'match_fail', 'match_ok'].includes(msg.type)) {
-        this.surface.clearPreview();
-      }
-      if (msg.type === 'selection_update') {
-        const p = this.players[msg.playerId];
-        if (p) {
+      if (['selection_update', 'input_sync', 'match_fail', 'match_ok'].includes(msg.type)) {
+        const ack = this.replica?.confirm(msg);
+        const cursor = this.players[online.myPlayerId]?.cursor;
+        if (msg.players) this.players = msg.players;
+        if (msg.type === 'selection_update') {
+          const p = this.players[msg.playerId];
           p.selected = msg.selected;
           if (msg.cursor) p.cursor = msg.cursor;
-          if (msg.action === 'deselect') sound.playDeselect();
-          else sound.playSelect(msg.playerId);
-          this.refreshTileHighlights();
+          if (!ack) {
+            if (msg.action === 'deselect') sound.playDeselect();
+            else sound.playSelect(msg.playerId);
+          }
+        }
+        if (msg.type === 'match_ok') {
+          if (!ack?.predicted) this.spawnLightningBolt(msg.path, msg.playerId);
+          this.spawnFloatingText(msg.b.r, msg.b.c,
+            '+' + msg.earned + (msg.combo > 1 ? ' ⚡x' + msg.combo : ''), msg.playerId);
+          sound.playMatch(msg.combo);
+          this.timeLeft = msg.timeLeft;
+          this.clearHint();
+          if (msg.autoShuffled) {
+            sound.playShuffle();
+            this.showToast('⚡ Hết nước đi! Pikachu tự động đảo lại bàn cờ!', 2400);
+          }
+        }
+        if (this.replica) {
+          this.players[online.myPlayerId].cursor = cursor;
+          this.displayPrediction();
+        } else {
+          if (msg.board) this.board = msg.board;
+          this.renderBoard();
           this.updateHUD();
         }
-        return;
-      }
-
-      if (msg.type === 'match_fail') {
-        if (msg.players) this.players = msg.players;
-        if (msg.playerId === online.myPlayerId) sound.playError();
-        this.refreshTileHighlights();
-        this.flashMismatch(msg.a.r, msg.a.c, msg.b.r, msg.b.c);
-        this.updateHUD();
-        return;
-      }
-
-      if (msg.type === 'match_ok') {
-        this.spawnLightningBolt(msg.path, msg.playerId);
-        this.spawnFloatingText(
-          msg.b.r,
-          msg.b.c,
-          `+${msg.earned}${msg.combo > 1 ? ` ⚡x${msg.combo}` : ''}`,
-          msg.playerId
-        );
-        sound.playMatch(msg.combo);
-        this.board = msg.board;
-        this.players = msg.players;
-        this.timeLeft = msg.timeLeft;
-        this.clearHint();
-        if (msg.autoShuffled) {
-          sound.playShuffle();
-          this.showToast('⚡ Hết nước đi! Pikachu tự động đảo lại bàn cờ!', 2400);
+        if (msg.type === 'match_fail') {
+          if (msg.playerId === online.myPlayerId) sound.playError();
+          this.flashMismatch(msg.a.r, msg.a.c, msg.b.r, msg.b.c);
         }
-        this.renderBoard();
-        this.updateHUD();
         return;
       }
 
@@ -748,6 +742,7 @@ export class Pikachu2PGame {
       }
 
       if (msg.type === 'board_shuffled') {
+        this.replica?.confirm(msg);
         this.board = msg.board;
         this.shufflesLeft = msg.shufflesLeft;
         this.players[1].selected = null;
@@ -841,6 +836,7 @@ export class Pikachu2PGame {
     this.difficulty = msg.settings.difficulty;
     this.currentLevel = msg.settings.level;
     this.config = getLevelConfig(this.currentLevel, this.difficulty);
+    this.replica = msg.roundId ? new OnlineBoard(msg, online.myPlayerId, this.config.shift) : null;
     this.rows = msg.rows;
     this.cols = msg.cols;
     this.board = msg.board;
@@ -1113,7 +1109,6 @@ export class Pikachu2PGame {
 
   renderBoard() {
     const surface = this.surface;
-    surface.clearPreview();
     surface.board = this.board;
     if (surface.rows !== this.rows || surface.cols !== this.cols || this.layoutPending) {
       this.layoutPending = false;
@@ -1162,11 +1157,41 @@ export class Pikachu2PGame {
     this.surface.highlight(this.players, this.hintPair);
   }
 
+  displayPrediction() {
+    const {board, selected, path} = this.replica.project();
+    this.players[online.myPlayerId].selected = selected;
+    if (board !== this.board) {
+      this.board = board;
+      this.renderBoard();
+    } else this.refreshTileHighlights();
+    this.updateHUD();
+    return path;
+  }
+
+  sendInput(target, keyboard) {
+    const player = this.players[online.myPlayerId];
+    const type = target ? 'select_tile' : 'clear_selection';
+    if (!this.replica) return online.send(type, {...target, keyboard});
+    const input = this.replica.enqueue(this.board, player.selected, target, keyboard);
+    online.send(type, {...input});
+    const path = this.displayPrediction();
+    if (path) {
+      input.predicted = true;
+      this.clearHint();
+      this.refreshTileHighlights();
+      this.spawnLightningBolt(path, online.myPlayerId);
+    } else if (!target || (input.from?.r === target.r && input.from.c === target.c)) {
+      sound.playDeselect();
+    } else if (!input.from) sound.playSelect(online.myPlayerId);
+  }
+
   cancelSelection(keyboard = false) {
     if (this.peerWaiting || this.status !== 'playing') return;
     if (this.isOnlineActive()) {
-      // Queue behind any selection still in flight, without accidentally selecting another tile.
-      online.send('clear_selection', { keyboard });
+      const player = this.players[online.myPlayerId];
+      if (!player.selected) return;
+      if (!keyboard) player.cursor.visible = false;
+      this.sendInput(null, keyboard);
       return;
     }
     const player = this.players[1];
@@ -1183,9 +1208,7 @@ export class Pikachu2PGame {
     const playerId = this.isOnlineActive() ? online.myPlayerId : 1;
     this.players[playerId].cursor = { r, c, visible: keyboard };
     if (this.isOnlineActive()) {
-      // Show immediate input feedback; only the server changes the board and score.
-      this.surface.preview(r, c, playerId);
-      online.send('select_tile', { r, c, keyboard });
+      this.sendInput({r,c}, keyboard);
     } else this.handleTileSelect(1, r, c);
   };
 
